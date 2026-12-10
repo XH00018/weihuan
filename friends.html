@@ -1,0 +1,337 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>围环 · 好友与私聊</title>
+  <link rel="stylesheet" href="css/rules-lab.css">
+  <style>
+    main { max-width: 1160px }
+    .soc-grid { display: grid; grid-template-columns: minmax(290px, 370px) minmax(0, 1fr); gap: 16px; align-items: start }
+    .panel {
+      background: #141a24; border: 1px solid rgba(255,255,255,.08);
+      border-radius: 14px; padding: 16px;
+    }
+    .panel h2 { margin: 0 0 10px; font-size: 16px; display: flex; align-items: center; justify-content: space-between }
+    .add-row { display: grid; grid-template-columns: 1fr auto; gap: 8px; margin-bottom: 8px }
+    .add-row input, .dm-form input {
+      min-width: 0; padding: 9px 11px; border-radius: 8px;
+      background: #0d121a; border: 1px solid rgba(255,255,255,.12); color: var(--ink); font-size: 14px;
+    }
+    .list { display: grid; gap: 8px }
+    .friend-card {
+      display: flex; align-items: center; justify-content: space-between; gap: 10px;
+      padding: 10px 12px; border-radius: 10px; cursor: pointer;
+      background: rgba(255,255,255,.03); border: 1px solid rgba(255,255,255,.07);
+      transition: border-color .15s, background .15s;
+    }
+    .friend-card:hover, .friend-card.active {
+      border-color: rgba(229,177,104,.55); background: rgba(229,177,104,.10);
+    }
+    .status-dot { width: 9px; height: 9px; border-radius: 50%; flex-shrink: 0; display: inline-block }
+    .status-dot.online { background: #58ce98; box-shadow: 0 0 8px rgba(88,206,152,.7) }
+    .status-dot.in-match { background: #e5b168; box-shadow: 0 0 8px rgba(229,177,104,.7) }
+    .status-dot.offline { background: #5c6675 }
+    .unread-pill {
+      padding: 1px 7px; border-radius: 999px; font-size: 11px; font-weight: 800;
+      background: #ee6a76; color: #fff;
+    }
+    .req-card, .inv-card {
+      padding: 10px 12px; border-radius: 10px;
+      background: rgba(229,177,104,.09); border: 1px solid rgba(229,177,104,.32);
+      display: grid; gap: 8px; font-size: 13px;
+    }
+    .inv-card { background: rgba(88,206,152,.10); border-color: rgba(88,206,152,.38) }
+    .dm-wrap { display: flex; flex-direction: column; min-height: 520px; max-height: 72vh }
+    .dm-head {
+      display: flex; align-items: center; justify-content: space-between; gap: 10px;
+      padding-bottom: 12px; border-bottom: 1px solid rgba(255,255,255,.08);
+    }
+    .dm-messages {
+      flex: 1; overflow: auto; padding: 14px 4px; display: flex; flex-direction: column; gap: 10px;
+    }
+    .bubble {
+      max-width: 78%; padding: 9px 13px; border-radius: 12px; font-size: 14px; line-height: 1.55;
+      background: #1c2432; color: #f4efe6; align-self: flex-start;
+    }
+    .bubble.mine {
+      background: rgba(229,177,104,.22); border: 1px solid rgba(229,177,104,.4);
+      color: #fff6e6; align-self: flex-end;
+    }
+    .bubble-meta { font-size: 11px; color: var(--muted); margin-top: 3px }
+    .dm-form { display: grid; grid-template-columns: 1fr auto; gap: 8px; padding-top: 10px; border-top: 1px solid rgba(255,255,255,.08) }
+    .empty { color: var(--muted); font-size: 13px; text-align: center; padding: 16px 0 }
+    .msg { font-size: 12.5px; color: #e5b168; min-height: 18px }
+    [hidden] { display: none !important }
+    @media (max-width: 840px) { .soc-grid { grid-template-columns: 1fr } }
+  </style>
+</head>
+<body>
+  <main>
+    <header class="page-head">
+      <div>
+        <h1>围环<span> / </span>好友与私聊</h1>
+        <p>实时查看好友在线状态、收发好友申请、随时邀请好友开房对弈与 1 对 1 私聊（仅展示公开昵称与战绩）</p>
+      </div>
+      <div id="myTag" style="font-size:13px;color:#f6ddb0;font-weight:700">未登录</div>
+    </header>
+
+    <div id="needLoginBox" class="panel" hidden style="text-align:center;padding:34px 20px">
+      <h2 style="justify-content:center;font-size:20px;margin-bottom:8px">请先登录账号使用好友系统</h2>
+      <p style="color:var(--muted);font-size:14px;margin-bottom:16px">登录后即可添加好友、查看在线状态、私聊并随时发起对局邀请。</p>
+      <button type="button" id="btnGoAuth" style="border-color:#e5b168;color:#f8dfa8;padding:10px 22px;font-weight:700">前往注册 / 登录</button>
+    </div>
+
+    <div class="soc-grid" id="mainGrid" hidden>
+      <!-- 左侧：添加好友 + 邀请/请求 + 好友列表 -->
+      <div style="display:grid;gap:14px">
+        <section class="panel">
+          <h2>添加好友</h2>
+          <div class="add-row">
+            <input id="inpAdd" maxlength="16" placeholder="输入对方棋手昵称">
+            <button type="button" id="btnAdd" style="border-color:#e5b168;color:#f8dfa8">发送请求</button>
+          </div>
+          <div class="msg" id="addMsg" role="status"></div>
+        </section>
+
+        <section class="panel" id="invitesPanel" hidden>
+          <h2>收到对局邀请 <span id="invCount" style="color:#58ce98;font-size:13px"></span></h2>
+          <div class="list" id="invitesList"></div>
+        </section>
+
+        <section class="panel" id="requestsPanel" hidden>
+          <h2>收到的好友申请 <span id="reqCount" style="color:#e5b168;font-size:13px"></span></h2>
+          <div class="list" id="requestsList"></div>
+        </section>
+
+        <section class="panel">
+          <h2>我的好友 <span id="friendCount" style="color:var(--muted);font-size:13px">(0)</span></h2>
+          <div class="list" id="friendsList"></div>
+          <div id="outgoingWrap" hidden style="margin-top:12px;padding-top:10px;border-top:1px solid rgba(255,255,255,.07)">
+            <div style="font-size:12px;color:var(--muted);margin-bottom:6px">已发出的好友请求（等待对方确认）</div>
+            <div class="list" id="outgoingList"></div>
+          </div>
+        </section>
+      </div>
+
+      <!-- 右侧：私聊与约战窗口 -->
+      <section class="panel dm-wrap">
+        <div class="dm-head">
+          <div>
+            <strong id="chatTitle" style="font-size:17px">请选择一位好友开始私聊</strong>
+            <div id="chatSub" style="font-size:12.5px;color:var(--muted)">点击左侧好友可私聊或一键发送对局邀请</div>
+          </div>
+          <div class="actions">
+            <button type="button" id="btnInviteChat" disabled style="border-color:#58ce98;color:#82e3b6">邀请对弈</button>
+            <button type="button" id="btnRemoveFriend" disabled>删除好友</button>
+          </div>
+        </div>
+        <div class="dm-messages" id="dmMessages">
+          <div class="empty">还没有选定聊天对象。你也可以回到主界面历史棋谱里点击对手名字直接加好友！</div>
+        </div>
+        <form class="dm-form" id="dmForm">
+          <input id="dmInput" maxlength="300" placeholder="给好友发私聊消息…" disabled>
+          <button type="submit" id="dmSend" disabled style="border-color:#e5b168;color:#f8dfa8">发送</button>
+        </form>
+      </section>
+    </div>
+  </main>
+
+  <script src="js/vendor/mqtt/mqtt.min.js"></script>
+  <script src="js/online-relay.js"></script>
+  <script src="js/accounts.js"></script>
+  <script src="js/friends.js"></script>
+  <script>
+    (function () {
+      'use strict';
+      const A = window.RingsAccounts;
+      const F = window.RingsFriends;
+      const $ = id => document.getElementById(id);
+      const params = new URLSearchParams(location.search);
+      let activePeerId = params.get('chat') || '';
+
+      function fmtTime(ts) {
+        const d = new Date(ts);
+        const p = n => String(n).padStart(2, '0');
+        return `${p(d.getHours())}:${p(d.getMinutes())}`;
+      }
+      function statusLabel(st) {
+        return st === 'online' ? '在线' : (st === 'in-match' ? '对局中' : '离线');
+      }
+
+      function openFriendRoom(room, asHost) {
+        if (window.parent && window.parent !== window) {
+          window.parent.postMessage({ type: 'rings-join-room', room, asHost: Boolean(asHost) }, '*');
+        } else {
+          location.href = '围环联机.html?room=' + encodeURIComponent(room) + '&autojoin=1' + (asHost ? '&ashost=1' : '');
+        }
+      }
+
+      function render() {
+        const cur = A.getCurrent();
+        $('needLoginBox').hidden = Boolean(cur);
+        $('mainGrid').hidden = !cur;
+        if (!cur) {
+          $('myTag').textContent = '未登录';
+          return;
+        }
+        F.ensureConnected();
+        $('myTag').textContent = `${cur.name} · ${cur.elo} Elo`;
+
+        const st = F.getMyState();
+
+        // 1. 收到的对局邀请
+        $('invitesPanel').hidden = st.invites.length === 0;
+        $('invCount').textContent = `(${st.invites.length})`;
+        $('invitesList').replaceChildren(...st.invites.map(inv => {
+          const card = document.createElement('div');
+          card.className = 'inv-card';
+          card.innerHTML = `<div><strong>${inv.fromName}</strong>（${inv.fromElo} Elo）邀请你进行围环对弈！</div>`;
+          const act = document.createElement('div');
+          act.className = 'actions';
+          const bYes = document.createElement('button');
+          bYes.type = 'button'; bYes.textContent = '接受并进房';
+          bYes.style.cssText = 'border-color:#58ce98;color:#82e3b6;font-weight:700';
+          bYes.onclick = () => { F.dismissInvite(inv.id); openFriendRoom(inv.room, false); };
+          const bNo = document.createElement('button');
+          bNo.type = 'button'; bNo.textContent = '暂不';
+          bNo.onclick = () => { F.dismissInvite(inv.id); render(); };
+          act.append(bYes, bNo);
+          card.append(act);
+          return card;
+        }));
+
+        // 2. 收到的好友请求
+        $('requestsPanel').hidden = st.incoming.length === 0;
+        $('reqCount').textContent = `(${st.incoming.length})`;
+        $('requestsList').replaceChildren(...st.incoming.map(req => {
+          const card = document.createElement('div');
+          card.className = 'req-card';
+          card.innerHTML = `<div><strong>${req.fromName}</strong>（${req.fromElo} Elo）请求加你为好友</div>`;
+          const act = document.createElement('div');
+          act.className = 'actions';
+          const bAcc = document.createElement('button');
+          bAcc.type = 'button'; bAcc.textContent = '接受';
+          bAcc.style.cssText = 'border-color:#58ce98;color:#82e3b6';
+          bAcc.onclick = () => { F.respondFriendRequest(req.fromId, true); render(); };
+          const bDec = document.createElement('button');
+          bDec.type = 'button'; bDec.textContent = '拒绝';
+          bDec.onclick = () => { F.respondFriendRequest(req.fromId, false); render(); };
+          act.append(bAcc, bDec);
+          card.append(act);
+          return card;
+        }));
+
+        // 3. 好友列表（按在线优先排序）
+        const order = { online: 0, 'in-match': 1, offline: 2 };
+        const sorted = st.friends.slice().sort((a, b) => (order[a.status] - order[b.status]) || (b.elo - a.elo));
+        $('friendCount').textContent = `(${sorted.length})`;
+        if (!sorted.length) {
+          $('friendsList').innerHTML = '<div class="empty">还没有好友，在上方输入对方昵称发送好友申请吧！</div>';
+        } else {
+          $('friendsList').replaceChildren(...sorted.map(fr => {
+            const card = document.createElement('div');
+            card.className = 'friend-card' + (fr.id === activePeerId ? ' active' : '');
+            const rk = A.rankTitle(fr.elo);
+            card.innerHTML =
+              `<div style="display:flex;align-items:center;gap:9px;min-width:0">` +
+              `<span class="status-dot ${fr.status}" title="${statusLabel(fr.status)}"></span>` +
+              `<div style="min-width:0"><div style="font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${fr.name}</div>` +
+              `<div style="font-size:12px;color:var(--muted)">${statusLabel(fr.status)} · <span style="color:${rk.color}">${rk.name}</span> · ${fr.elo} Elo</div></div></div>` +
+              `<div style="display:flex;align-items:center;gap:6px">${fr.unread > 0 ? `<span class="unread-pill">${fr.unread}</span>` : ''}</div>`;
+            card.onclick = () => {
+              activePeerId = fr.id;
+              F.markRead(fr.id);
+              render();
+            };
+            return card;
+          }));
+        }
+
+        // 已发出请求
+        $('outgoingWrap').hidden = st.outgoing.length === 0;
+        $('outgoingList').replaceChildren(...st.outgoing.map(o => {
+          const d = document.createElement('div');
+          d.style.cssText = 'font-size:12.5px;color:var(--muted);padding:4px 6px';
+          d.textContent = `→ 等待 ${o.toName} 确认中…`;
+          return d;
+        }));
+
+        // 4. 右侧私聊区
+        const peer = sorted.find(f => f.id === activePeerId);
+        $('btnInviteChat').disabled = !peer;
+        $('btnRemoveFriend').disabled = !peer;
+        $('dmInput').disabled = !peer;
+        $('dmSend').disabled = !peer;
+        if (!peer) {
+          $('chatTitle').textContent = '请选择一位好友开始私聊';
+          $('chatSub').textContent = '点击左侧好友可实时私聊或随时发送对局邀请';
+          $('dmMessages').innerHTML = '<div class="empty">点击左侧任意好友即可开始 1 对 1 私聊或一键邀请进房对弈。</div>';
+        } else {
+          if (peer.unread > 0) F.markRead(peer.id);
+          const rk = A.rankTitle(peer.elo);
+          $('chatTitle').textContent = peer.name;
+          $('chatSub').textContent = `${statusLabel(peer.status)} · ${rk.name} · ${peer.elo} Elo · 天梯 ${peer.ranked.wins}胜 ${peer.ranked.losses}负 ${peer.ranked.draws}和`;
+          const msgs = F.getMessages(peer.id);
+          const box = $('dmMessages');
+          if (!msgs.length) {
+            box.innerHTML = '<div class="empty">还没有聊天记录，发一句话打个招呼，或者直接点击右上角「邀请对弈」！</div>';
+          } else {
+            box.replaceChildren(...msgs.map(m => {
+              const b = document.createElement('div');
+              b.className = 'bubble' + (m.fromId === cur.id ? ' mine' : '');
+              const txt = document.createElement('div');
+              txt.textContent = m.text;
+              const meta = document.createElement('div');
+              meta.className = 'bubble-meta';
+              meta.textContent = `${m.fromName} · ${fmtTime(m.at)}`;
+              b.append(txt, meta);
+              return b;
+            }));
+            box.scrollTop = box.scrollHeight;
+          }
+        }
+      }
+
+      $('btnGoAuth').onclick = () => {
+        if (window.parent && window.parent !== window) window.parent.postMessage({ type: 'rings-open-view', view: 'leaderboard' }, '*');
+        else location.href = 'leaderboard.html';
+      };
+
+      $('btnAdd').onclick = () => {
+        const r = F.sendFriendRequest($('inpAdd').value);
+        $('addMsg').textContent = r.ok ? `已向「${r.target.name}」发送好友请求！` : r.error;
+        if (r.ok) $('inpAdd').value = '';
+        render();
+      };
+
+      $('dmForm').onsubmit = ev => {
+        ev.preventDefault();
+        if (!activePeerId) return;
+        const r = F.sendMessage(activePeerId, $('dmInput').value);
+        if (r.ok) { $('dmInput').value = ''; render(); }
+      };
+
+      $('btnInviteChat').onclick = () => {
+        if (!activePeerId) return;
+        const r = F.sendGameInvite(activePeerId);
+        if (!r.ok) { alert(r.error); return; }
+        openFriendRoom(r.invite.room, true);
+      };
+
+      $('btnRemoveFriend').onclick = () => {
+        if (!activePeerId) return;
+        if (!window.confirm('确认删除该好友？')) return;
+        F.removeFriend(activePeerId);
+        activePeerId = '';
+        render();
+      };
+
+      F.onChange(render);
+      window.addEventListener('rings-account-changed', render);
+      window.addEventListener('storage', render);
+      render();
+    }());
+  </script>
+</body>
+</html>

@@ -1,0 +1,328 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>围环 · 拓扑包围围棋</title>
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<div id="app">
+  <header class="topbar">
+    <div class="brand">
+      <span class="logo" aria-hidden="true"></span>
+      <span class="name">围环</span>
+      <span class="ver">18×18</span>
+      <span id="gameModeLabel" class="mode-pill">第 4249 轮神经网络 · 人机对弈</span>
+    </div>
+    <div class="topbar-actions">
+      <button id="btnSound" class="top-btn" type="button" aria-pressed="true" title="开关落子音效">音效 开</button>
+      <button id="btnSaveMatch" class="top-btn" type="button" title="保存当前对局到棋谱库">保存棋谱</button>
+      <button id="btnHist" class="top-btn" type="button">指纹</button>
+      <button id="btnHome" class="top-btn" type="button">主界面</button>
+      <button id="btnQuit" class="top-btn danger-btn" type="button">退出</button>
+    </div>
+  </header>
+
+  <main>
+    <div class="board-stage">
+      <div class="board-wrap" id="boardWrap">
+        <canvas id="board"></canvas>
+        <div id="banner" class="banner hidden"></div>
+        <div id="pvPill" class="pv-pill hidden"></div>
+        <div id="thinking" class="thinking hidden">神经网络思考中…</div>
+      </div>
+    </div>
+
+    <aside class="panel">
+      <!-- 1. 回合与计分板 -->
+      <section class="card scoreboard-card">
+        <div class="turn-bar">
+          <span id="turnDot" class="dot black"></span>
+          <span id="turnText" class="turn-text">黑方落子</span>
+          <div id="stonePips" class="stone-pips" aria-hidden="true">
+            <span class="pip on"></span>
+            <span class="pip"></span>
+          </div>
+          <span id="thinkingTag" class="thinking-tag hidden">AI 思考中</span>
+        </div>
+
+        <div class="score-grid">
+          <div class="score-tile black" id="scoreSideBlack">
+            <div class="score-head">
+              <span class="mini-stone black"></span>
+              <span class="score-label">黑方</span>
+              <span class="cap-badge">提 <b id="capBlack">0</b></span>
+            </div>
+            <div id="scoreBlack" class="score-num">0</div>
+            <div id="detailBlack" class="score-detail">0 子 + 0 空</div>
+          </div>
+
+          <div class="score-tile white" id="scoreSideWhite">
+            <div class="score-head">
+              <span class="mini-stone white"></span>
+              <span class="score-label">白方</span>
+              <span class="cap-badge">提 <b id="capWhite">0</b></span>
+            </div>
+            <div id="scoreWhite" class="score-num">0</div>
+            <div id="detailWhite" class="score-detail">0 子 + 0 空</div>
+          </div>
+        </div>
+
+        <div id="stonesLeft" class="meta-bar">本回合还可下 1 子</div>
+        <div id="rankedClockBar" class="meta-bar hidden" style="margin-top:6px;border-color:rgba(229,177,104,.4);color:#f6ddb0"></div>
+      </section>
+
+      <!-- 2. 快捷操作 -->
+      <section class="card action-card">
+        <div class="btn-row">
+          <button id="btnUndo" class="ghost human-option" type="button" title="撤回到你上一次落子之前" disabled>返回上一手</button>
+          <button id="btnPass" class="ghost human-option" type="button">停一手</button>
+          <button id="btnResign" class="ghost human-option" type="button" title="认输并结束本局" disabled>认输</button>
+          <button id="btnNew" class="primary" type="button">新开一局</button>
+          <button id="btnResume" class="ghost hidden" type="button">继续上次</button>
+        </div>
+        <div class="status-msg" id="moveStatus" role="status"></div>
+      </section>
+
+      <!-- 3. AI 引擎与实时分析 -->
+      <section class="card ai-card">
+        <div class="card-head">
+          <span class="card-title">AI 引擎</span>
+          <span class="nn-status" id="nnStatus" role="status">待机</span>
+        </div>
+
+        <div class="field row human-option">
+          <label for="humanModel">AI 难度</label>
+          <select id="humanModel">
+            <option value="lv1" selected>难度 1 · 4249 轮 (5.1万局)</option>
+          </select>
+        </div>
+
+        <div id="watchControls" class="watch-box hidden">
+          <div class="field row">
+            <label for="arenaBlack">黑方难度</label>
+            <select id="arenaBlack">
+              <option value="lv1" selected>难度 1 · 4249 轮 (5.1万局)</option>
+            </select>
+          </div>
+          <div class="field row">
+            <label for="arenaWhite">白方难度</label>
+            <select id="arenaWhite">
+              <option value="lv1" selected>难度 1 · 4249 轮 (5.1万局)</option>
+            </select>
+          </div>
+          <div class="btn-row watch-btns">
+            <button id="watchToggle" class="primary" type="button">开始自对弈</button>
+            <button id="watchStep" class="ghost" type="button">下一手</button>
+            <button id="watchExport" class="ghost" type="button" disabled>导出棋谱</button>
+          </div>
+        </div>
+
+        <div class="think-row">
+          <div class="field row compact">
+            <label for="selThink">思考限时</label>
+            <select id="selThink">
+              <option value="300" disabled hidden>0.3 秒</option>
+              <option value="750" disabled hidden>0.75 秒</option>
+              <option value="1500">1.5 秒</option>
+              <option value="3000" selected>3 秒</option>
+              <option value="8000">8 秒</option>
+              <option value="15000">15 秒</option>
+            </select>
+          </div>
+          <label class="switch-pill human-option" title="取消勾选后 AI 会持续思考直到你点击“立即落子”">
+            <input type="checkbox" id="autoThink" checked>
+            <span>限时</span>
+          </label>
+        </div>
+
+        <div class="field row">
+          <label for="selBatch">并发算力</label>
+          <select id="selBatch" title="批量推理同时评估的分支数，数值越大 GPU 占用越高、每秒访问越快">
+            <option value="8">节能（8 批）</option>
+            <option value="16">均衡（16 批）</option>
+            <option value="24" selected>全速（24 批）</option>
+            <option value="32">极限（32 批）</option>
+          </select>
+        </div>
+
+        <div class="ai-tools human-option">
+          <button id="commitAI" class="subtle-btn" type="button" disabled title="取消勾选「限时」后，点击可让正在思考的 AI 立即落子">立即让AI落子</button>
+          <button id="ponderAI" class="subtle-btn" type="button" aria-pressed="false">后台思考</button>
+          <button id="pauseAI" class="subtle-btn" type="button" disabled>暂停</button>
+        </div>
+
+        <div class="ownership-bar">
+          <div class="view-toggles">
+            <button id="btnCandidates" class="subtle-btn human-option" type="button" aria-pressed="true" title="同时开关棋盘候选点、推演分支与胜率条显示">隐藏 AI 选点和胜率</button>
+            <button id="btnOwnership" class="subtle-btn ownership-btn" type="button" aria-pressed="false" title="查看神经网络预测的每个交叉点领地归属（颜色越深把握越大）">显示领地归属</button>
+          </div>
+          <div id="ownershipLegend" class="ownership-legend hidden"></div>
+        </div>
+
+        <!-- 实时胜率条 -->
+        <div class="winrate-wrap hidden" id="winrateWrap">
+          <div class="winrate-labels">
+            <span class="wr-b">黑 <b id="winrateBlackPct">50.0%</b></span>
+            <span class="wr-mid" id="winrateScore">均势</span>
+            <span class="wr-w"><b id="winrateWhitePct">50.0%</b> 白</span>
+          </div>
+          <div class="winrate-track">
+            <div class="winrate-fill" id="winrateBlackBar" style="width:50%"></div>
+          </div>
+        </div>
+
+        <!-- 候选点分析表 -->
+        <div class="candidates-wrap hidden" id="liveCandidates">
+          <table class="cand-table">
+            <thead>
+              <tr>
+                <th scope="col" id="candidateHeading">AI 候选点</th>
+                <th scope="col">访问</th>
+                <th scope="col" title="来自模型的估计，未按实战胜率校准">胜率</th>
+                <th scope="col">估值</th>
+              </tr>
+            </thead>
+            <tbody id="candidateRows"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- 4. 对局设置 -->
+      <details class="card settings-card">
+        <summary>对局设置</summary>
+        <div class="settings-body">
+          <div class="field stack human-option">
+            <label>我方执子</label>
+            <div class="seg" id="segSide">
+              <button data-v="1" class="on">黑（先手）</button>
+              <button data-v="2">白（后手）</button>
+            </div>
+          </div>
+
+          <div class="field row human-option">
+            <label for="selLayout">外缘开局</label>
+            <select id="selLayout">
+              <option value="corner" selected>角式</option>
+              <option value="side">边式</option>
+            </select>
+          </div>
+
+          <div class="field row human-option hidden-size">
+            <label for="selSize">棋盘规格</label>
+            <select id="selSize">
+              <option value="18" selected>18 × 18</option>
+            </select>
+          </div>
+
+          <div class="field row human-option">
+            <label for="aiResignToggle">AI 自动认输</label>
+            <label class="switch-pill" title="60手后若 AI 连续 3 手胜率低于 3%，自动认输">
+              <input type="checkbox" id="aiResignToggle" checked>
+              <span>连续3手&lt;3%</span>
+            </label>
+          </div>
+
+          <div class="hist-preview" id="histStatus"></div>
+        </div>
+      </details>
+    </aside>
+  </main>
+</div>
+
+<!-- 开始界面 -->
+<div id="startScreen" class="start-screen">
+  <div class="start-card">
+    <div class="start-head">
+      <span class="logo big" aria-hidden="true"></span>
+      <div class="start-title-group">
+        <div class="start-title-row">
+          <h1>围环</h1>
+          <span class="start-badge">第 4249 轮 · 50,984 局 · 3层注意力</span>
+        </div>
+        <p class="start-sub">拓扑包围围棋 · 环内一切皆敌</p>
+      </div>
+    </div>
+
+    <p class="start-desc">
+      没有气，也没有反复打劫提子——唯一的杀棋手段是<b>将己方棋子连成闭环</b>，一举提走环内所有敌子。
+      正交密封的空点与盘上棋子一同计分，重复局面触发超级劫禁着。
+    </p>
+
+    <div class="start-grid">
+      <div class="start-field">
+        <label>我方执子</label>
+        <div class="seg" id="startSide">
+          <button data-v="1" class="on">黑（先手 1 子）</button>
+          <button data-v="2">白（后手 2 子）</button>
+        </div>
+      </div>
+
+      <div class="start-field">
+        <label>外缘开局</label>
+        <div class="seg" id="startLayout">
+          <button data-v="corner" class="on">角式</button>
+          <button data-v="side">边式</button>
+        </div>
+      </div>
+
+      <div class="start-field" style="grid-column: 1 / -1">
+        <label for="startModel">AI 难度</label>
+        <select id="startModel">
+          <option value="lv1" selected>难度 1 · 4249 轮 (5.1万局)</option>
+        </select>
+        <div class="seg hidden" id="startSize">
+          <button class="on" data-v="18">18 × 18</button>
+        </div>
+      </div>
+    </div>
+
+    <div id="startRankedAccount" class="hidden" style="margin-bottom:12px;padding:10px 12px;border-radius:10px;background:rgba(229,177,104,.10);border:1px solid rgba(229,177,104,.35);font-size:13px">
+      <div id="startRankedInfo" style="color:#f6ddb0;font-weight:700"></div>
+      <div id="startRankedAiStats" style="margin-top:6px;font-size:12.5px;color:#d6dce6;line-height:1.6"></div>
+      <div id="startQuickAuth" class="hidden" style="display:flex;gap:8px;margin-top:8px;align-items:center">
+        <span style="flex:1;color:#c7ceda;font-size:12.5px">需先用昵称与密码注册登录后方可参与天梯计分。</span>
+        <button id="btnGoAuthRanked" class="primary" type="button" style="padding:7px 14px">前往注册 / 登录</button>
+      </div>
+    </div>
+
+    <div class="start-actions">
+      <button id="btnStart" class="primary big-btn" type="button">开始对局</button>
+      <button id="btnResumeStart" class="ghost big-ghost hidden" type="button">继续上次对局</button>
+      <button id="btnStartHome" class="ghost big-ghost" type="button">主界面</button>
+    </div>
+    <p class="start-tip">悬停在 AI 候选点上可预览后续推演变化；对局结束后自动收入棋谱库。</p>
+  </div>
+</div>
+
+<!-- 历史指纹弹窗 -->
+<div id="histModal" class="modal hidden">
+  <div class="modal-card">
+    <div class="modal-head">
+      <h3>棋谱与历史指纹</h3>
+      <button id="btnCloseHistX" class="icon-close" type="button" aria-label="关闭">×</button>
+    </div>
+    <p class="modal-desc">按落子顺序记录全部着法与停一手（B:pass / W:pass），可用于复盘或校验局面一致性。</p>
+    <textarea id="histText" class="hist-text" readonly spellcheck="false"></textarea>
+    <div class="modal-btns">
+      <span class="modal-tip" id="histTip"></span>
+      <button id="btnCopyHist" class="primary" type="button">复制棋谱</button>
+      <button id="btnCloseHist" class="ghost" type="button">关闭</button>
+    </div>
+  </div>
+</div>
+
+<script src="js/vendor/ort/ort.min.js"></script>
+<script src="js/rules.js"></script>
+<script src="js/ai-tiers.js"></script>
+<script src="js/clock.js"></script>
+<script src="js/accounts.js"></script>
+<script src="js/sound.js"></script>
+<script src="js/match-record.js"></script>
+<script src="js/ai.js"></script>
+<script src="js/nn.js"></script>
+<script src="js/mcts.js"></script>
+<script src="js/ui.js"></script>
+</body>
+</html>

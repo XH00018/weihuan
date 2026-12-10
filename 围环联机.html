@@ -1,0 +1,363 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>围环 · 多人好友房</title>
+  <link rel="stylesheet" href="css/rules-lab.css">
+  <style>
+    main { max-width: 1180px }
+    .workspace { grid-template-columns: minmax(0, 1fr) minmax(275px, 345px) }
+    .room { display: grid; gap: 10px }
+    .room label, .setup-card label { display: grid; gap: 5px; font-size: 13px; color: var(--muted) }
+    .room input, .setup-card select, .mini-input {
+      min-width: 0; width: 100%; padding: 8px 10px;
+      background: #111a1e; border: 1px solid var(--line); border-radius: 7px;
+      color: var(--ink); font-size: 14px;
+    }
+    .room h2, .setup-card h2, aside section h2 { margin: 0 0 8px; font-size: 16px }
+    .setup-card { display: grid; gap: 10px }
+    .shape-pills { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px }
+    .shape-pill {
+      padding: 7px 6px; border-radius: 8px; font-size: 13px; font-weight: 600;
+      border: 1px solid var(--line); background: #111a1e; color: var(--muted);
+      cursor: pointer; transition: all .15s ease; text-align: center;
+    }
+    .shape-pill:hover:not(:disabled) { border-color: var(--accent); color: var(--ink) }
+    .shape-pill.active {
+      background: rgba(212, 162, 89, 0.16); border-color: var(--accent); color: #f6ddb0;
+    }
+    .shape-pill:disabled { opacity: .5; cursor: not-allowed }
+
+    /* 计时条（双方姓名 + 保留时间 + 3 次读秒） */
+    .clocks-bar {
+      display: grid; grid-template-columns: 1fr 1fr; gap: 10px;
+      max-width: 720px; margin: 0 auto 10px;
+    }
+    .clock-box {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      padding: 8px 12px; border-radius: 10px;
+      background: #111820; border: 1px solid rgba(255,255,255,.08);
+      transition: border-color .15s, box-shadow .15s;
+    }
+    .clock-box.active-turn {
+      border-color: #e5b168; box-shadow: 0 0 0 1px rgba(229,177,104,.28) inset;
+    }
+    .clock-box.danger { border-color: #ee6a76; background: rgba(238,106,118,.12) }
+    .clock-who { display: flex; align-items: center; gap: 8px; min-width: 0 }
+    .stone-dot { width: 15px; height: 15px; border-radius: 50%; flex-shrink: 0 }
+    .stone-dot.b { background: radial-gradient(circle at 35% 35%, #5b6373, #11151d); border: 1px solid rgba(255,255,255,.2) }
+    .stone-dot.w { background: radial-gradient(circle at 35% 35%, #fff, #cfc5b4); border: 1px solid rgba(60,40,20,.25) }
+    .clock-name { font-weight: 700; font-size: 13.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+    .clock-time { text-align: right; flex-shrink: 0 }
+    .clock-main { font-weight: 800; font-size: 15px; font-variant-numeric: tabular-nums; color: #f4efe6 }
+    .clock-sub { font-size: 11px; color: var(--muted) }
+    .clock-box.danger .clock-main { color: #ff8e99 }
+
+    /* 棋盘舞台 + 房间未开局准备遮罩 */
+    .board-stage {
+      width: 100%; max-width: 720px; aspect-ratio: 1 / 1;
+      margin: 0 auto; position: relative;
+      display: flex; align-items: center; justify-content: center;
+    }
+    #board-canvas {
+      width: 100%; height: 100%; display: block;
+      cursor: pointer; touch-action: none; user-select: none;
+    }
+    #board-canvas.readonly { cursor: default }
+
+    .lobby-overlay {
+      position: absolute; inset: 14px; z-index: 5;
+      background: rgba(12, 17, 25, 0.88);
+      backdrop-filter: blur(8px);
+      border: 1px solid rgba(229, 177, 104, 0.35);
+      border-radius: 16px;
+      padding: 20px 22px;
+      display: flex; flex-direction: column; justify-content: center; gap: 16px;
+      box-shadow: 0 18px 46px rgba(0, 0, 0, .58);
+    }
+    .lobby-title { text-align: center; font-size: 18px; font-weight: 800; color: #f6ddb0 }
+    .seat-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 18px }
+    .seat-col { display: flex; flex-direction: column; align-items: center; gap: 12px }
+    .seat-big-btn {
+      width: 100%; padding: 18px 14px; border-radius: 14px;
+      font-size: 20px; font-weight: 800; cursor: pointer;
+      transition: transform .12s, box-shadow .15s, border-color .15s;
+      display: flex; align-items: center; justify-content: center; gap: 10px;
+    }
+    .seat-big-btn.black {
+      background: linear-gradient(145deg, #242b38, #12161f);
+      border: 2px solid rgba(255,255,255,.22); color: #f4efe6;
+    }
+    .seat-big-btn.white {
+      background: linear-gradient(145deg, #f3ede2, #d4cab8);
+      border: 2px solid rgba(255,255,255,.55); color: #191d24;
+    }
+    .seat-big-btn:hover:not(:disabled) { transform: translateY(-2px); box-shadow: 0 10px 22px rgba(0,0,0,.38) }
+    .seat-big-btn.mine { border-color: #e5b168; box-shadow: 0 0 0 2px rgba(229,177,104,.4) }
+    .seat-big-btn:disabled { opacity: .55; cursor: not-allowed }
+    .seat-line {
+      width: 90%; min-height: 30px; padding-bottom: 5px;
+      border-bottom: 2px solid rgba(229, 177, 104, .65);
+      text-align: center; font-size: 16px; font-weight: 700; color: #f6ddb0;
+    }
+    .seat-line.empty { color: rgba(255,255,255,.24); font-weight: 400; font-size: 13px }
+
+    .rules-box {
+      background: rgba(255,255,255,.035);
+      border: 1px solid rgba(255,255,255,.10);
+      border-radius: 12px; padding: 12px 14px;
+      display: grid; gap: 10px;
+    }
+    .rules-box-head {
+      display: flex; align-items: center; justify-content: space-between;
+      font-size: 12.5px; color: var(--muted);
+    }
+    .rule-chips { display: flex; flex-wrap: wrap; gap: 6px }
+    .rule-chip {
+      padding: 6px 10px; border-radius: 8px; font-size: 12.5px; font-weight: 600;
+      background: #101722; border: 1px solid rgba(255,255,255,.12); color: var(--ink);
+      cursor: pointer;
+    }
+    .rule-chip.active {
+      border-color: #e5b168; background: rgba(229,177,104,.20); color: #f8dfa8;
+    }
+    .rule-chip:disabled { opacity: .48; cursor: not-allowed }
+    .countdown-banner {
+      text-align: center; font-size: 14px; font-weight: 700;
+      padding: 8px 12px; border-radius: 10px;
+      background: rgba(88, 206, 152, .12); border: 1px solid rgba(88, 206, 152, .35); color: #82e3b6;
+    }
+    .countdown-banner.wait {
+      background: rgba(255,255,255,.04); border-color: rgba(255,255,255,.1); color: var(--muted); font-weight: 500;
+    }
+
+    /* 房间成员栏 */
+    .member-list { display: grid; gap: 6px; max-height: 150px; overflow: auto }
+    .member-item {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      padding: 6px 9px; border-radius: 8px;
+      background: rgba(255,255,255,.03); border: 1px solid rgba(255,255,255,.06);
+      font-size: 13px;
+    }
+    .role-tag {
+      padding: 2px 7px; border-radius: 999px; font-size: 11px; font-weight: 700;
+      background: rgba(255,255,255,.08); color: var(--muted);
+    }
+    .role-tag.b { background: rgba(255,255,255,.15); color: #fff }
+    .role-tag.w { background: rgba(244,239,230,.85); color: #171a21 }
+    .role-tag.spec { background: rgba(88,206,152,.14); color: #7ce2b2 }
+
+    /* 观战推演与 AI 面板 */
+    .spec-panel {
+      border: 1px solid rgba(88,206,152,.28);
+      background: rgba(88,206,152,.05);
+    }
+    .spec-ai-out {
+      margin-top: 8px; font-size: 12.5px; color: #dcd6ca; line-height: 1.6;
+      background: rgba(0,0,0,.22); border-radius: 8px; padding: 8px 10px;
+    }
+    .lock-banner {
+      font-size: 12.5px; color: #e5b168; background: rgba(229,177,104,.1);
+      border: 1px solid rgba(229,177,104,.3); border-radius: 8px; padding: 7px 10px;
+    }
+
+    .review { display: grid; grid-template-columns: auto 1fr auto auto; gap: 8px; align-items: center; max-width: 720px; margin: 12px auto 0 }
+    .review input { width: 100%; min-width: 0; accent-color: var(--accent) }
+    .review-steps { max-width: 720px; margin: 5px auto 0 }
+    .chat-log { min-height: 76px; max-height: 145px; overflow: auto; overflow-wrap: anywhere; padding: 6px 0; font-size: 13.5px }
+    .chat-log p { margin: 5px 0 }
+    .chat-log strong { color: var(--accent) }
+    .chat-form { display: grid; grid-template-columns: 1fr auto; gap: 7px }
+    .chat-form input { min-width: 0; background: #111a1e; border: 1px solid var(--line); border-radius: 6px; padding: 7px }
+    .turn-live { color: var(--accent) }
+    [hidden] { display: none !important }
+    @media (max-width: 840px) { .workspace { grid-template-columns: minmax(0, 1fr) } .seat-grid { gap: 10px } }
+  </style>
+</head>
+<body>
+  <main>
+    <header class="page-head">
+      <div>
+        <h1>围环<span> / </span><span id="mode-name">多人好友房</span></h1>
+        <p id="mode-detail">方形 18×18 · 角式开局 · 多人加密房间</p>
+      </div>
+      <div style="font-size:13px;color:var(--muted)" id="myAccountTag">未登录</div>
+    </header>
+    <div class="workspace">
+      <section class="board-panel" aria-label="棋盘">
+        <div class="board-head">
+          <div><strong id="turn-summary">待开局</strong><div id="score"></div></div>
+          <div class="actions">
+            <button id="pass" disabled>停一手</button>
+          </div>
+        </div>
+
+        <div class="clocks-bar" id="clocks-bar">
+          <div class="clock-box" id="clock-black">
+            <div class="clock-who"><span class="stone-dot b"></span><span class="clock-name" id="name-black">执黑（空位）</span></div>
+            <div class="clock-time"><div class="clock-main" id="time-black">10:00</div><div class="clock-sub" id="sub-black">+30s×3</div></div>
+          </div>
+          <div class="clock-box" id="clock-white">
+            <div class="clock-who"><span class="stone-dot w"></span><span class="clock-name" id="name-white">执白（空位）</span></div>
+            <div class="clock-time"><div class="clock-main" id="time-white">10:00</div><div class="clock-sub" id="sub-white">+30s×3</div></div>
+          </div>
+        </div>
+
+        <div class="board-stage">
+          <canvas id="board-canvas" width="760" height="760" aria-label="围环棋盘"></canvas>
+
+          <!-- 好友房未开局准备界面：执黑 / 执白大按钮 + 下划线名字 + 计时与开局框 -->
+          <div class="lobby-overlay" id="lobby-overlay" hidden>
+            <div class="lobby-title">房间准备中 · 请选择座位</div>
+            <div class="seat-grid">
+              <div class="seat-col">
+                <button type="button" class="seat-big-btn black" id="btnSeatBlack">
+                  <span class="stone-dot b"></span> 执黑
+                </button>
+                <div class="seat-line empty" id="seatLineBlack">点击「执黑」入座</div>
+              </div>
+              <div class="seat-col">
+                <button type="button" class="seat-big-btn white" id="btnSeatWhite">
+                  <span class="stone-dot w"></span> 执白
+                </button>
+                <div class="seat-line empty" id="seatLineWhite">点击「执白」入座</div>
+              </div>
+            </div>
+
+            <div class="rules-box">
+              <div class="rules-box-head">
+                <strong>计时规则（超时 3 次判负）</strong>
+                <span id="ruleEditHint">仅就座的执黑 / 执白双方可修改</span>
+              </div>
+              <div class="rule-chips" id="clockChips"></div>
+
+              <div class="rules-box-head" style="margin-top:4px">
+                <strong>棋盘形状与开局</strong>
+                <span id="boardRuleSummary">方形 18×18 · 角式开局</span>
+              </div>
+              <div class="rule-chips" id="shapeChips"></div>
+              <div class="rule-chips" id="openingChips"></div>
+            </div>
+
+            <div class="countdown-banner wait" id="countdownBanner">等待双方点击「执黑」「执白」入座…</div>
+          </div>
+        </div>
+
+        <p id="legend">琥珀圈标记最近一手 · 悬停可预览落点</p>
+        <div class="review" id="review-bar">
+          <button id="back" aria-label="复盘上一步">←</button>
+          <input type="range" id="review" min="0" max="0" value="0" aria-label="复盘手数">
+          <button id="forward" aria-label="复盘下一步">→</button>
+          <button id="live">回到实战</button>
+        </div>
+        <p id="review-label" class="review-steps"></p>
+      </section>
+
+      <aside>
+        <!-- 本地双人专用棋盘与计时设置 -->
+        <section class="setup-card" id="local-setup-panel" hidden>
+          <h2>棋盘与计时</h2>
+          <div class="shape-pills" role="group" aria-label="棋盘形状">
+            <button type="button" class="shape-pill active" data-shape="square">方形</button>
+            <button type="button" class="shape-pill" data-shape="circle">圆形</button>
+            <button type="button" class="shape-pill" data-shape="hex">正六边形</button>
+          </div>
+          <label>开局方式
+            <select id="opening-select" aria-label="开局方式"></select>
+          </label>
+          <label>计时规则（超时 3 次判负）
+            <select id="local-clock-select" aria-label="计时规则"></select>
+          </label>
+        </section>
+
+        <!-- 好友房建房/加入 -->
+        <section class="room" id="room-panel">
+          <h2>多人好友房间</h2>
+          <div class="actions">
+            <button id="host">创建房间</button><button id="leave" disabled>离开房间</button>
+          </div>
+          <label>房间码 <input id="room-code" type="text" autocomplete="off" spellcheck="false" placeholder="粘贴好友发来的房间码"></label>
+          <div class="actions">
+            <button id="join">加入房间</button><button id="copy" disabled>复制房间码</button>
+          </div>
+          <p id="message" role="status">创建房间后把房间码发给多位好友，支持两人对弈、多人实时观战。</p>
+        </section>
+
+        <!-- 房间成员列表 -->
+        <section id="members-panel">
+          <h2>房间成员 <span id="member-count" style="color:var(--accent);font-size:13px">(0 人)</span></h2>
+          <div class="member-list" id="member-list">
+            <div style="font-size:12.5px;color:var(--muted)">尚未进入房间</div>
+          </div>
+        </section>
+
+        <!-- 对局操作（含申请和棋 3 次限制） -->
+        <section>
+          <h2>对局操作</h2>
+          <div class="actions">
+            <button id="undo" disabled>申请悔棋</button>
+            <button id="draw-offer" disabled>申请和棋 (3)</button>
+            <button id="resign" disabled>认输</button>
+            <button id="rematch" disabled>再来一局</button>
+            <button id="export" disabled>导出棋谱</button>
+          </div>
+          <div id="undo-response" class="actions" hidden style="margin-top:8px">
+            <button id="accept-undo">同意悔棋</button><button id="deny-undo">拒绝悔棋</button>
+          </div>
+          <div id="draw-response" class="actions" hidden style="margin-top:8px">
+            <button id="accept-draw" style="border-color:#58ce98;color:#82e3b6">同意和棋</button>
+            <button id="deny-draw">继续对局</button>
+          </div>
+          <div class="lock-banner" id="player-lock-banner" hidden style="margin-top:8px">
+            实战中：执棋双方已锁定推演与 AI 调用（观战者可自由使用）。
+          </div>
+          <p id="match-note" style="margin-top:8px">黑方第一回合下一子，之后双方每回合下两子。</p>
+        </section>
+
+        <!-- 观战者专属：推演与 AI 调用 -->
+        <section class="spec-panel" id="spectator-panel" hidden>
+          <h2>观战推演与 AI 分析</h2>
+          <div class="actions">
+            <button type="button" id="btnSpecSandbox">开启观战推演</button>
+            <button type="button" id="btnSpecAI">AI 评估当前局面</button>
+          </div>
+          <div class="spec-ai-out" id="specAiOut">观战者可自由摆变化或调用内置神经网络查看胜率与选点，不影响实战。</div>
+        </section>
+
+        <!-- 房间聊天 -->
+        <section id="chat-panel">
+          <h2>房间聊天</h2>
+          <div class="chat-log" id="chat-log" role="log" aria-live="polite"></div>
+          <form id="chat-form" class="chat-form">
+            <input id="chat-input" maxlength="160" aria-label="聊天消息" placeholder="给房间里的大家发消息" disabled>
+            <button id="chat-send" disabled>发送</button>
+          </form>
+        </section>
+      </aside>
+    </div>
+  </main>
+
+  <dialog id="export-dialog">
+    <form method="dialog">
+      <h2>对局棋谱</h2>
+      <textarea id="export-text" readonly aria-label="棋谱文本"></textarea>
+      <div class="actions"><button type="button" id="save-record">保存为文本</button><button>关闭</button></div>
+    </form>
+  </dialog>
+
+  <script src="js/vendor/ort/ort.min.js"></script>
+  <script src="js/rules.js"></script>
+  <script src="js/ai-tiers.js"></script>
+  <script src="js/multi-board.js"></script>
+  <script src="js/clock.js"></script>
+  <script src="js/accounts.js"></script>
+  <script src="js/match-record.js"></script>
+  <script src="js/sound.js"></script>
+  <script src="js/nn.js"></script>
+  <script src="js/mcts.js"></script>
+  <script src="js/vendor/mqtt/mqtt.min.js"></script>
+  <script src="js/online-relay.js"></script>
+  <script src="js/online.js"></script>
+</body>
+</html>

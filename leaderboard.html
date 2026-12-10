@@ -1,0 +1,375 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>围环 · 天梯排行榜与账号中心</title>
+  <link rel="stylesheet" href="css/rules-lab.css">
+  <style>
+    main { max-width: 1120px }
+    .top-grid { display: grid; grid-template-columns: minmax(0, 1.32fr) minmax(300px, 0.88fr); gap: 16px; margin-bottom: 18px }
+    .panel {
+      background: #141a24; border: 1px solid rgba(255,255,255,.08);
+      border-radius: 14px; padding: 18px;
+    }
+    .panel h2 { margin: 0 0 12px; font-size: 17px; display: flex; align-items: center; justify-content: space-between }
+    .badge {
+      display: inline-flex; align-items: center; padding: 3px 10px; border-radius: 999px;
+      font-size: 12px; font-weight: 700; border: 1px solid rgba(229,177,104,.35);
+      background: rgba(229,177,104,.12); color: #f6ddb0;
+    }
+    .profile-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 14px }
+    .profile-name { font-size: 24px; font-weight: 800; color: #f4efe6 }
+    .kpi-row { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-bottom: 14px }
+    .kpi-box {
+      background: rgba(255,255,255,.03); border: 1px solid rgba(255,255,255,.07);
+      border-radius: 10px; padding: 10px 12px; text-align: center;
+    }
+    .kpi-box b { display: block; font-size: 20px; color: #e5b168; margin-bottom: 2px }
+    .kpi-box span { font-size: 12px; color: var(--muted) }
+
+    .auth-tabs { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; margin-bottom: 12px }
+    .auth-tab {
+      padding: 8px 6px; border-radius: 8px; font-size: 13px; font-weight: 700;
+      background: #0e141e; border: 1px solid rgba(255,255,255,.10); color: var(--muted); cursor: pointer;
+    }
+    .auth-tab.active {
+      border-color: #e5b168; background: rgba(229,177,104,.18); color: #f8dfa8;
+    }
+    .auth-form { display: grid; gap: 9px }
+    .auth-form input {
+      width: 100%; padding: 9px 11px; border-radius: 8px;
+      background: #0d121a; border: 1px solid rgba(255,255,255,.12); color: var(--ink); font-size: 14px;
+    }
+    .sms-row { display: grid; grid-template-columns: 1fr auto; gap: 8px }
+    .sms-row button { white-space: nowrap; padding: 8px 12px; font-size: 13px }
+    .sms-demo {
+      padding: 8px 11px; border-radius: 8px; font-size: 12.5px; line-height: 1.5;
+      background: rgba(88,206,152,.11); border: 1px solid rgba(88,206,152,.35); color: #8be6bc;
+    }
+    .acc-chips { display: flex; flex-wrap: wrap; gap: 7px; margin-top: 8px }
+    .acc-chip {
+      padding: 5px 11px; border-radius: 999px; font-size: 12.5px; cursor: pointer;
+      background: #0f151f; border: 1px solid rgba(255,255,255,.12); color: var(--ink);
+    }
+    .acc-chip.active { border-color: #e5b168; background: rgba(229,177,104,.16); color: #f8dfa8 }
+    table { width: 100%; border-collapse: collapse; font-size: 14px }
+    th, td { padding: 10px 12px; text-align: left; border-bottom: 1px solid rgba(255,255,255,.06) }
+    th { color: var(--muted); font-weight: 600; font-size: 12.5px }
+    tr.self-row { background: rgba(229,177,104,.09) }
+    .rank-num { font-weight: 800; width: 46px }
+    .rank-1 { color: #ffd666 }
+    .rank-2 { color: #d8e2ef }
+    .rank-3 { color: #e3a26b }
+    .elo-val { font-weight: 800; color: #e5b168; font-size: 15px }
+    .delta-pos { color: #58ce98; font-weight: 700 }
+    .delta-neg { color: #ee6a76; font-weight: 700 }
+    .delta-zero { color: var(--muted) }
+    .hist-list { max-height: 260px; overflow: auto }
+    .empty { color: var(--muted); font-size: 13.5px; padding: 14px 0; text-align: center }
+    .msg { font-size: 13px; color: #f28a94; min-height: 18px }
+    .msg.ok { color: #58ce98 }
+    [hidden] { display: none !important }
+    @media (max-width: 820px) { .top-grid { grid-template-columns: 1fr } .kpi-row { grid-template-columns: repeat(2, 1fr) } }
+  </style>
+</head>
+<body>
+  <main>
+    <header class="page-head">
+      <div>
+        <h1>围环<span> / </span>天梯排行榜与账号中心</h1>
+        <p>所有玩家 Elo 等级分排名、账号注册登录与战绩统计（对外仅展示昵称与战绩，严密保护密码隐私）</p>
+      </div>
+    </header>
+
+    <div class="top-grid">
+      <section class="panel" id="profilePanel">
+        <h2>账号与天梯战绩 <span class="badge" id="myRankBadge">未登录</span></h2>
+
+        <div id="loggedInBox" hidden>
+          <div class="profile-head">
+            <div>
+              <div class="profile-name" id="myName">-</div>
+              <div style="font-size:12.5px;color:var(--muted)" id="myMeta"></div>
+            </div>
+            <div class="actions">
+              <button type="button" id="btnRename">修改昵称</button>
+              <button type="button" id="btnLogout">退出登录</button>
+            </div>
+          </div>
+          <div class="kpi-row">
+            <div class="kpi-box"><b id="myElo">1200</b><span>当前 Elo</span></div>
+            <div class="kpi-box"><b id="myPeak">1200</b><span>最高 Elo</span></div>
+            <div class="kpi-box"><b id="myRankedRec">0胜 0负</b><span>天梯战绩</span></div>
+            <div class="kpi-box"><b id="myCasualRec">0 局</b><span>休闲对局</span></div>
+          </div>
+          <div style="font-size:13px;color:var(--muted);margin-bottom:6px">近期天梯对局记录</div>
+          <div class="hist-list" id="myHistory"></div>
+        </div>
+
+        <div id="loggedOutBox">
+          <div class="auth-tabs" role="tablist">
+            <button type="button" class="auth-tab active" data-tab="register">注册新账号</button>
+            <button type="button" class="auth-tab" data-tab="pass-login">密码登录</button>
+          </div>
+
+          <!-- 1. 昵称 + 必选密码注册 -->
+          <div class="auth-form" id="tab-register">
+            <input id="regName" maxlength="16" placeholder="棋手昵称（1~16 字，不可与已有名字重复）" autocomplete="username">
+            <input id="regPass" type="password" maxlength="32" placeholder="设置密码（必填，至少 6 位）" autocomplete="new-password">
+            <input id="regPass2" type="password" maxlength="32" placeholder="再次输入确认密码" autocomplete="new-password">
+            <button type="button" id="btnDoRegister" style="border-color:#e5b168;color:#f8dfa8;font-weight:700">注册并登录</button>
+          </div>
+
+          <!-- 2. 昵称 + 必选密码登录 -->
+          <div class="auth-form" id="tab-pass-login" hidden>
+            <input id="loginId" maxlength="16" placeholder="输入已注册的棋手昵称" autocomplete="username">
+            <input id="loginPass" type="password" maxlength="32" placeholder="输入登录密码（必填）" autocomplete="current-password">
+            <button type="button" id="btnDoPassLogin" style="border-color:#e5b168;color:#f8dfa8;font-weight:700">登录</button>
+          </div>
+
+          <div class="msg" id="authMsg" role="status" style="margin-top:6px"></div>
+        </div>
+      </section>
+
+      <section class="panel">
+        <h2>本机已注册账号 <span style="font-size:12px;color:var(--muted);font-weight:400">切换需验证密码</span></h2>
+        <div class="acc-chips" id="accChips"></div>
+        <hr style="border:0;border-top:1px solid rgba(255,255,255,.07);margin:14px 0">
+        <div style="font-size:13px;color:var(--muted);line-height:1.75">
+          <strong style="color:#f4efe6">安全与隐私说明：</strong><br>
+          · 无需手机号或邮箱，直接用<b>唯一昵称 + 必选密码</b>即可快捷注册与登录。<br>
+          · 密码强制至少 6 位，采用加盐 SHA-256 哈希保存，绝不明文存储。<br>
+          · 昵称全局唯一，无法重复注册已有名字；切换账号必须校验密码。<br>
+          · 排行榜、好友房、天梯匹配等所有对外场景<b>仅展示昵称与 Elo 战绩</b>，彻底保护账号安全。
+        </div>
+      </section>
+    </div>
+
+    <section class="panel" style="margin-bottom:18px">
+      <h2>天梯各难度 AI 战绩统计 <span style="font-size:12px;color:var(--muted);font-weight:400">全员总对局 · AI 胜率 · 个人总胜率 · 近 20 盘胜率</span></h2>
+      <div style="overflow-x:auto">
+        <table>
+          <thead>
+            <tr>
+              <th>AI 难度</th>
+              <th>基准 Elo</th>
+              <th>固定搜索数</th>
+              <th>与所有人总对局</th>
+              <th>AI 总胜率</th>
+              <th>我与该 AI 总局数</th>
+              <th>我的总胜率</th>
+              <th>我最近 20 盘胜率</th>
+            </tr>
+          </thead>
+          <tbody id="aiTierStatsBody"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="panel">
+      <h2>
+        <span>玩家 Elo 排行榜</span>
+        <button type="button" id="btnRefresh" style="font-size:13px;padding:5px 12px">刷新榜单</button>
+      </h2>
+      <div style="overflow-x:auto">
+        <table>
+          <thead>
+            <tr>
+              <th>排名</th>
+              <th>棋手</th>
+              <th>段位</th>
+              <th>Elo 等级分</th>
+              <th>最高 Elo</th>
+              <th>天梯胜 / 负 / 和</th>
+              <th>胜率</th>
+              <th>来源</th>
+            </tr>
+          </thead>
+          <tbody id="lbBody"></tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+
+  <script src="js/ai-tiers.js"></script>
+  <script src="js/accounts.js"></script>
+  <script>
+    (function () {
+      'use strict';
+      const A = window.RingsAccounts;
+      const $ = id => document.getElementById(id);
+      let activeTab = 'register';
+      let cooldownTimers = {};
+
+      function fmtDate(iso) {
+        if (!iso) return '';
+        const d = new Date(iso);
+        if (isNaN(d.getTime())) return '';
+        const p = n => String(n).padStart(2, '0');
+        return `${d.getMonth() + 1}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
+      }
+
+      function setMsg(txt, ok) {
+        const el = $('authMsg');
+        el.textContent = txt || '';
+        el.className = 'msg' + (ok ? ' ok' : '');
+      }
+
+      function switchTab(tab) {
+        activeTab = tab;
+        document.querySelectorAll('.auth-tab').forEach(b => b.classList.toggle('active', b.dataset.tab === tab));
+        $('tab-register').hidden = tab !== 'register';
+        $('tab-pass-login').hidden = tab !== 'pass-login';
+        setMsg('');
+      }
+      document.querySelectorAll('.auth-tab').forEach(b => { b.onclick = () => switchTab(b.dataset.tab); });
+
+      $('btnDoRegister').onclick = async () => {
+        setMsg('');
+        const res = await A.register({
+          name: $('regName').value,
+          password: $('regPass').value,
+          confirmPassword: $('regPass2').value,
+        });
+        if (!res.ok) { setMsg(res.error, false); return; }
+        $('regName').value = $('regPass').value = $('regPass2').value = '';
+        setMsg('注册成功，已自动登录！', true);
+        render();
+      };
+
+      $('btnDoPassLogin').onclick = async () => {
+        setMsg('');
+        const res = await A.loginWithPassword($('loginId').value, $('loginPass').value);
+        if (!res.ok) { setMsg(res.error, false); return; }
+        $('loginPass').value = '';
+        setMsg('登录成功！', true);
+        render();
+      };
+
+      function render() {
+        const cur = A.getCurrent();
+        const accounts = A.listAccounts();
+
+        // 本机已注册账号（对外只显示名字与 Elo，切换他人必须输密码！）
+        const chips = $('accChips');
+        if (!accounts.length) {
+          chips.innerHTML = '<span style="font-size:13px;color:var(--muted)">暂无账号，请在左侧输入昵称与密码注册。</span>';
+        } else {
+          chips.replaceChildren(...accounts.map(acc => {
+            const b = document.createElement('button');
+            b.type = 'button';
+            b.className = 'acc-chip' + (cur && cur.id === acc.id ? ' active' : '');
+            b.textContent = `${acc.name} (${acc.elo})`;
+            b.onclick = async () => {
+              if (cur && cur.id === acc.id) return;
+              const pass = window.prompt(`切换到账号「${acc.name}」请输入密码：`);
+              if (pass === null) return;
+              const r = await A.loginWithPassword(acc.name, pass);
+              if (!r.ok) window.alert(r.error);
+              render();
+            };
+            return b;
+          }));
+        }
+
+        $('loggedInBox').hidden = !cur;
+        $('loggedOutBox').hidden = Boolean(cur);
+        if (cur) {
+          const rk = A.rankTitle(cur.elo);
+          $('myRankBadge').textContent = rk.name;
+          $('myRankBadge').style.color = rk.color;
+          $('myName').textContent = cur.name;
+          $('myMeta').textContent = '注册于 ' + fmtDate(cur.createdAt) + ' · 密码已加盐哈希加密';
+          $('myElo').textContent = String(cur.elo);
+          $('myPeak').textContent = String(cur.peakElo);
+          $('myRankedRec').textContent = `${cur.ranked.wins}胜 ${cur.ranked.losses}负 ${cur.ranked.draws}和`;
+          $('myCasualRec').textContent = `${cur.casual.games} 局`;
+          const histEl = $('myHistory');
+          if (!cur.history.length) {
+            histEl.innerHTML = '<div class="empty">还没有天梯对局记录，快去「天梯 · 人机对弈」或「天梯 · 匹配」打一局吧！</div>';
+          } else {
+            histEl.innerHTML = '<table><thead><tr><th>时间</th><th>模式</th><th>对手</th><th>结果</th><th>Elo 变动</th></tr></thead><tbody>'
+              + cur.history.slice(0, 20).map(h => {
+                const modeLbl = h.mode === 'ranked-pvp' ? '天梯匹配' : '天梯人机';
+                const resLbl = h.result === 'win' ? '胜' : (h.result === 'draw' ? '和' : '负');
+                const cls = h.delta > 0 ? 'delta-pos' : (h.delta < 0 ? 'delta-neg' : 'delta-zero');
+                const sign = h.delta > 0 ? '+' : '';
+                return `<tr><td>${fmtDate(h.at)}</td><td>${modeLbl}</td><td>${h.opponent} (${h.oppElo})</td><td>${resLbl}</td><td class="${cls}">${sign}${h.delta} → ${h.eloAfter}</td></tr>`;
+              }).join('') + '</tbody></table>';
+          }
+        } else {
+          $('myRankBadge').textContent = '未登录';
+          $('myRankBadge').style.color = '#9aa4b4';
+        }
+
+        // 天梯各难度 AI 战绩统计表
+        const aiBody = $('aiTierStatsBody');
+        const T = window.RingsAITiers;
+        if (aiBody && T) {
+          const fmtPct = v => v == null ? '暂无' : (v * 100).toFixed(1) + '%';
+          const tiers = T.unlocked();
+          aiBody.replaceChildren(...tiers.map(t => {
+            const st = A.getTierAIStats(t.id);
+            const tr = document.createElement('tr');
+            tr.innerHTML =
+              `<td><strong>${t.name}</strong> <span style="color:var(--muted);font-size:12px">(${t.iter} 轮)</span></td>` +
+              `<td class="elo-val">${t.elo || 1400}</td>` +
+              `<td>${t.rankedSims || 800} 次</td>` +
+              `<td>${st.allGames} 局</td>` +
+              `<td style="color:#58d6ff;font-weight:700">${fmtPct(st.aiWinRate)}</td>` +
+              `<td>${st.myGames} 局 <span style="color:var(--muted);font-size:12px">(${st.myWins}胜/${st.myLosses}负/${st.myDraws}和)</span></td>` +
+              `<td style="color:#58ce98;font-weight:700">${fmtPct(st.myWinRate)}</td>` +
+              `<td style="color:#f6ddb0;font-weight:700">${fmtPct(st.myRecent20WinRate)} <span style="color:var(--muted);font-size:12px">(近${st.myRecentCount}盘)</span></td>`;
+            return tr;
+          }));
+        }
+
+        // 排行榜（严格仅展示昵称、段位、Elo、胜负和，绝无手机号或密码！）
+        const list = A.getLeaderboard();
+        const body = $('lbBody');
+        if (!list.length) {
+          body.innerHTML = '<tr><td colspan="8" class="empty">暂无上榜玩家，注册账号后将立刻登榜！</td></tr>';
+          return;
+        }
+        body.replaceChildren(...list.map((p, idx) => {
+          const tr = document.createElement('tr');
+          if (p.isSelf) tr.className = 'self-row';
+          const rk = A.rankTitle(p.elo);
+          const g = p.ranked ? p.ranked.games : 0;
+          const w = p.ranked ? p.ranked.wins : 0;
+          const l = p.ranked ? p.ranked.losses : 0;
+          const d = p.ranked ? p.ranked.draws : 0;
+          const wr = g > 0 ? ((w / g) * 100).toFixed(1) + '%' : '-';
+          const rCls = idx === 0 ? 'rank-num rank-1' : (idx === 1 ? 'rank-num rank-2' : (idx === 2 ? 'rank-num rank-3' : 'rank-num'));
+          tr.innerHTML =
+            `<td class="${rCls}">#${idx + 1}</td>` +
+            `<td><strong>${p.name}</strong>${p.isSelf ? ' <span class="badge">我</span>' : ''}</td>` +
+            `<td style="color:${rk.color};font-weight:700">${rk.name}</td>` +
+            `<td class="elo-val">${p.elo}</td>` +
+            `<td>${p.peakElo || p.elo}</td>` +
+            `<td>${w} / ${l} / ${d}</td>` +
+            `<td>${wr}</td>` +
+            `<td style="color:var(--muted);font-size:12.5px">${p.isLocal ? '本机账号' : '跨网对手'}</td>`;
+          return tr;
+        }));
+      }
+
+      $('btnLogout').onclick = () => { A.logout(); switchTab('pass-login'); render(); };
+      $('btnRename').onclick = () => {
+        const cur = A.getCurrent();
+        if (!cur) return;
+        const nv = window.prompt('请输入新的棋手昵称（1~16 字，不可与他人重复）：', cur.name);
+        if (nv === null) return;
+        const r = A.renameCurrent(nv);
+        if (!r.ok) window.alert(r.error);
+        render();
+      };
+      $('btnRefresh').onclick = render;
+      window.addEventListener('storage', render);
+      window.addEventListener('rings-account-changed', render);
+      render();
+    }());
+  </script>
+</body>
+</html>

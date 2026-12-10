@@ -1,0 +1,1237 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>围环 · 拓扑包围围棋</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #111216;
+      --surface: #181a20;
+      --surface-2: #1f222a;
+      --line: rgba(255, 255, 255, 0.08);
+      --line-strong: rgba(255, 255, 255, 0.15);
+      --text: #f2efe9;
+      --text-soft: #c9c4ba;
+      --muted: #8f8b83;
+      --gold: #dfa963;
+      --gold-bright: #ecc38a;
+      --gold-soft: rgba(223, 169, 99, 0.14);
+      --gold-line: rgba(223, 169, 99, 0.36);
+      --good: #52c48c;
+      --bad: #e86a76;
+    }
+    * { box-sizing: border-box; }
+    html, body { height: 100%; margin: 0; }
+    body {
+      display: flex;
+      flex-direction: column;
+      background: var(--bg);
+      color: var(--text);
+      font-family: "PingFang SC", "Microsoft YaHei UI", "Microsoft YaHei", system-ui, sans-serif;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    /* 顶部导航栏 */
+    nav {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      flex-wrap: nowrap;
+      overflow-x: auto;
+      padding: 8px 16px;
+      background: #16181e;
+      border-bottom: 1px solid var(--line);
+      flex: none;
+    }
+    .nav-brand {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin-right: 10px;
+      cursor: pointer;
+      user-select: none;
+      flex: none;
+    }
+    .nav-logo {
+      width: 22px;
+      height: 22px;
+      border-radius: 50%;
+      background: radial-gradient(circle at 36% 32%, #f7e6c4 0 22%, #1b1e25 23% 47%, #dfa963 48% 58%, #15171c 59% 74%, #e9c993 75%);
+      box-shadow: 0 2px 8px rgba(0,0,0,.45);
+    }
+    .nav-brand strong {
+      color: #f6e7cc;
+      font-size: 16px;
+      letter-spacing: 3px;
+      white-space: nowrap;
+    }
+    nav button {
+      font: inherit;
+      font-size: 12.5px;
+      background: none;
+      color: var(--text-soft);
+      border: 1px solid transparent;
+      border-radius: 8px;
+      padding: 5px 10px;
+      white-space: nowrap;
+      flex: none;
+      cursor: pointer;
+      transition: background .15s, border-color .15s, color .15s;
+    }
+    nav button:hover {
+      background: rgba(255, 255, 255, 0.05);
+      color: var(--text);
+    }
+    nav button[aria-pressed="true"] {
+      background: var(--gold-soft);
+      color: var(--gold-bright);
+      border-color: var(--gold-line);
+      font-weight: 600;
+    }
+    nav button:focus-visible { outline: 2px solid var(--gold-bright); outline-offset: 2px; }
+    .nav-spacer { margin-left: auto; }
+    #exit-game {
+      color: #e6a8ae;
+      border-color: rgba(232, 106, 118, 0.22);
+      background: rgba(232, 106, 118, 0.06);
+    }
+    #exit-game:hover {
+      background: rgba(232, 106, 118, 0.16);
+      border-color: rgba(232, 106, 118, 0.45);
+      color: #ffd3d7;
+    }
+
+    iframe { width: 100%; min-height: 0; flex: 1; border: 0; background: var(--bg); }
+    [hidden] { display: none !important; }
+
+    /* 主界面仪表盘 */
+    #home {
+      flex: 1;
+      overflow: auto;
+      padding: clamp(22px, 3.6vw, 44px) clamp(18px, 3.5vw, 42px) 48px;
+      background:
+        radial-gradient(920px 540px at 78% -10%, rgba(223, 169, 99, 0.11), transparent 60%),
+        radial-gradient(640px 440px at 8% 100%, rgba(92, 134, 190, 0.06), transparent 62%),
+        var(--bg);
+    }
+    .hub {
+      max-width: 1180px;
+      margin: 0 auto;
+      display: flex;
+      flex-direction: column;
+      gap: 24px;
+    }
+
+    /* Hero 卡片 */
+    .hero {
+      display: grid;
+      grid-template-columns: minmax(0, 1.35fr) minmax(280px, 0.85fr);
+      gap: 20px;
+      padding: clamp(22px, 3vw, 32px);
+      background: linear-gradient(145deg, rgba(31, 34, 43, 0.94), rgba(22, 24, 30, 0.96));
+      border: 1px solid var(--line);
+      border-top: 2px solid var(--gold);
+      border-radius: 20px;
+      box-shadow: 0 24px 60px -28px rgba(0, 0, 0, 0.78);
+    }
+    .hero-head {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      flex-wrap: wrap;
+    }
+    .hero h1 {
+      margin: 0;
+      font-size: clamp(32px, 4.5vw, 46px);
+      letter-spacing: 8px;
+      color: #f6e7cc;
+      line-height: 1.1;
+    }
+    .model-pill {
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--gold-bright);
+      background: var(--gold-soft);
+      border: 1px solid rgba(223, 169, 99, 0.32);
+      border-radius: 999px;
+      padding: 4px 12px;
+    }
+    .hero-sub {
+      margin: 12px 0 20px;
+      font-size: 14px;
+      line-height: 1.75;
+      color: var(--text-soft);
+      max-width: 560px;
+    }
+    .hero-cta {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+    }
+    .btn-primary, .btn-ghost {
+      font: inherit;
+      font-size: 14px;
+      border-radius: 10px;
+      padding: 10px 18px;
+      cursor: pointer;
+      transition: filter .15s, background .15s, border-color .15s, transform .08s;
+    }
+    .btn-primary {
+      background: linear-gradient(180deg, #e8be80, #d49c54);
+      color: #1c150c;
+      border: 0;
+      font-weight: 700;
+      box-shadow: 0 10px 24px -10px rgba(223, 169, 99, 0.75);
+    }
+    .btn-primary:hover { filter: brightness(1.07); }
+    .btn-primary:active { transform: translateY(1px); }
+    .btn-ghost {
+      background: rgba(255, 255, 255, 0.04);
+      color: var(--text);
+      border: 1px solid var(--line-strong);
+      font-weight: 500;
+    }
+    .btn-ghost:hover {
+      background: rgba(255, 255, 255, 0.08);
+      border-color: var(--gold-line);
+    }
+
+    /* 右侧状态摘要 */
+    .hero-stats {
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 12px;
+      background: rgba(13, 15, 19, 0.58);
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      padding: 16px 18px;
+    }
+    .stat-title {
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--muted);
+      letter-spacing: 0.6px;
+    }
+    .resume-box {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .resume-meta {
+      font-size: 13px;
+      color: var(--text-soft);
+      line-height: 1.55;
+    }
+    .mini-kpis {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 8px;
+      padding-top: 10px;
+      border-top: 1px solid var(--line);
+    }
+    .kpi {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+    .kpi b {
+      font-size: 17px;
+      color: #f6e7cc;
+      font-variant-numeric: tabular-nums;
+    }
+    .kpi span {
+      font-size: 11px;
+      color: var(--muted);
+    }
+
+    /* 区块标题 */
+    .sec-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 12px;
+    }
+    .sec-head h2 {
+      margin: 0;
+      font-size: 15px;
+      font-weight: 700;
+      color: #f3dfb8;
+      letter-spacing: 0.8px;
+    }
+    .sec-actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .small-btn {
+      font: inherit;
+      font-size: 12px;
+      background: rgba(255, 255, 255, 0.04);
+      color: var(--text-soft);
+      border: 1px solid var(--line);
+      border-radius: 7px;
+      padding: 5px 11px;
+      cursor: pointer;
+    }
+    .small-btn:hover {
+      border-color: var(--gold-line);
+      color: var(--gold-bright);
+    }
+
+    /* 功能模式网格 */
+    .tiles {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 12px;
+    }
+    .tile {
+      text-align: left;
+      display: flex;
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 6px;
+      background: linear-gradient(180deg, rgba(29, 32, 40, 0.92), rgba(22, 24, 30, 0.96));
+      padding: 16px 17px;
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      cursor: pointer;
+      transition: border-color .16s, transform .12s, background .16s;
+    }
+    .tile:hover {
+      background: linear-gradient(180deg, rgba(38, 42, 52, 0.96), rgba(26, 29, 36, 0.98));
+      border-color: var(--gold-line);
+      transform: translateY(-2px);
+    }
+    .tile-tag {
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--gold);
+      background: var(--gold-soft);
+      padding: 2px 7px;
+      border-radius: 5px;
+    }
+    .tile b {
+      font-size: 16px;
+      color: #f6e7cc;
+      margin-top: 2px;
+    }
+    .tile small {
+      color: var(--muted);
+      font-size: 12.5px;
+      line-height: 1.5;
+    }
+    .tile.exit-tile:hover {
+      border-color: rgba(232, 106, 118, 0.48);
+    }
+    .tile.exit-tile .tile-tag {
+      color: #f49ca5;
+      background: rgba(232, 106, 118, 0.14);
+    }
+
+    /* 棋谱库列表 */
+    .library-card {
+      background: linear-gradient(180deg, rgba(27, 30, 38, 0.9), rgba(20, 22, 28, 0.96));
+      border: 1px solid var(--line);
+      border-radius: 16px;
+      padding: 16px 18px;
+    }
+    .match-list {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .match-item {
+      display: grid;
+      grid-template-columns: minmax(0, 1.4fr) minmax(130px, 0.8fr) auto;
+      align-items: center;
+      gap: 12px;
+      padding: 11px 14px;
+      background: rgba(13, 15, 19, 0.65);
+      border: 1px solid var(--line);
+      border-radius: 11px;
+      transition: border-color .15s;
+    }
+    .match-item:hover { border-color: var(--line-strong); }
+    .match-main {
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+      min-width: 0;
+    }
+    .match-title {
+      font-size: 13.5px;
+      font-weight: 600;
+      color: var(--text);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .match-sub {
+      font-size: 11.5px;
+      color: var(--muted);
+      font-variant-numeric: tabular-nums;
+    }
+    .match-score {
+      font-size: 13px;
+      font-weight: 600;
+      color: #f3dfb8;
+      font-variant-numeric: tabular-nums;
+      text-align: right;
+    }
+    .match-btns {
+      display: flex;
+      gap: 6px;
+      flex: none;
+    }
+    .empty-library {
+      text-align: center;
+      padding: 26px 12px;
+      color: var(--muted);
+      font-size: 13px;
+      border: 1px dashed var(--line);
+      border-radius: 11px;
+    }
+
+    @media (max-width: 960px) {
+      .hero { grid-template-columns: 1fr; }
+      .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
+    @media (max-width: 640px) {
+      .tiles { grid-template-columns: 1fr; }
+      .match-item { grid-template-columns: 1fr; }
+      .match-score { text-align: left; }
+    }
+    .ranked-sec {
+      padding: 18px; border-radius: 16px;
+      background: linear-gradient(145deg, rgba(229,177,104,.09), rgba(20,26,36,.85));
+      border: 1px solid rgba(229,177,104,.28);
+    }
+    .ranked-tiles { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    .tile.ranked-tile {
+      border-color: rgba(229,177,104,.32);
+      background: linear-gradient(155deg, rgba(28,34,46,.95), rgba(18,22,30,.98));
+    }
+    .tile.ranked-tile .tile-tag {
+      background: rgba(229,177,104,.20); color: #f8dfa8; border-color: rgba(229,177,104,.45);
+    }
+    .nav-account {
+      padding: 5px 12px !important; border-radius: 999px !important;
+      border: 1px solid rgba(229,177,104,.42) !important;
+      background: rgba(229,177,104,.12) !important; color: #f8dfa8 !important;
+      font-weight: 700 !important;
+    }
+    .floating-home {
+      position: fixed; top: 10px; right: 16px; z-index: 60;
+      padding: 7px 14px; border-radius: 999px; font-size: 13px; font-weight: 700;
+      background: rgba(20, 25, 34, 0.92); backdrop-filter: blur(8px);
+      border: 1px solid rgba(229, 177, 104, 0.45); color: #f8dfa8;
+      cursor: pointer; box-shadow: 0 6px 18px rgba(0, 0, 0, .45);
+    }
+    .floating-home:hover { background: rgba(229, 177, 104, 0.22); }
+    .invite-toast {
+      position: fixed; bottom: 18px; right: 18px; z-index: 70;
+      max-width: 360px; padding: 14px 16px; border-radius: 14px;
+      background: rgba(16, 24, 34, 0.96); border: 1px solid rgba(88, 206, 152, 0.55);
+      box-shadow: 0 14px 36px rgba(0, 0, 0, .55); display: grid; gap: 10px;
+    }
+    .unread-badge {
+      display: inline-flex; align-items: center; justify-content: center;
+      min-width: 18px; height: 18px; padding: 0 5px; border-radius: 999px;
+      background: #ee6a76; color: #fff; font-size: 11px; font-weight: 800; margin-left: 6px;
+    }
+    .opponents-strip {
+      display: flex; flex-wrap: wrap; gap: 7px; margin-bottom: 12px;
+      padding-bottom: 10px; border-bottom: 1px solid rgba(255,255,255,.07);
+    }
+    .opp-chip {
+      padding: 5px 11px; border-radius: 999px; font-size: 12.5px; cursor: pointer;
+      background: rgba(255,255,255,.04); border: 1px solid rgba(255,255,255,.11); color: #e8e2d7;
+    }
+    .opp-chip:hover { border-color: #e5b168; color: #f8dfa8; background: rgba(229,177,104,.12); }
+    .name-link {
+      background: none; border: 0; padding: 0; font: inherit; font-weight: 700;
+      color: #f6ddb0; cursor: pointer; text-decoration: underline dotted rgba(229,177,104,.55);
+    }
+    .name-link:hover { color: #ffe6aa; text-decoration-style: solid; }
+    .profile-modal {
+      position: fixed; inset: 0; z-index: 80; background: rgba(0,0,0,.64);
+      display: flex; align-items: center; justify-content: center; padding: 16px;
+    }
+    .profile-card {
+      width: 100%; max-width: 480px; max-height: 86vh; overflow-y: auto; padding: 20px 22px; border-radius: 16px;
+      background: #141a24; border: 1px solid rgba(229,177,104,.38);
+      box-shadow: 0 22px 54px rgba(0,0,0,.62); display: grid; gap: 14px;
+    }
+    .profile-kpis { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+    .profile-kpis.four { grid-template-columns: repeat(4, 1fr); }
+    .profile-kpi {
+      padding: 9px; border-radius: 10px; text-align: center;
+      background: rgba(255,255,255,.035); border: 1px solid rgba(255,255,255,.07);
+    }
+    .profile-kpi b { display: block; font-size: 17px; color: #e5b168; }
+    .profile-kpi span { font-size: 11px; color: var(--muted); }
+    .my-hist-list {
+      display: flex; flex-direction: column; gap: 6px; max-height: 220px; overflow-y: auto;
+      padding: 8px; border-radius: 10px; background: rgba(0,0,0,.24); border: 1px solid rgba(255,255,255,.06);
+    }
+    .my-hist-row {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      padding: 6px 8px; border-radius: 7px; background: rgba(255,255,255,.025); font-size: 12.5px;
+    }
+    .community-card {
+      background: linear-gradient(135deg, rgba(28, 33, 44, 0.9), rgba(20, 23, 31, 0.96));
+      border: 1px solid var(--line);
+      border-radius: 16px;
+      padding: 16px 20px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+    }
+    .community-info { display: flex; flex-direction: column; gap: 4px; }
+    .community-title { font-size: 14.5px; font-weight: 700; color: #f3dfb8; }
+    .community-desc { font-size: 12.5px; color: var(--muted); line-height: 1.5; }
+    .community-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+    .qq-pill {
+      display: inline-flex; align-items: center; gap: 8px;
+      padding: 7px 13px; border-radius: 10px;
+      background: rgba(229, 177, 104, 0.12); border: 1px solid rgba(229, 177, 104, 0.35);
+      color: #f8dfa8; font-size: 13.5px; font-weight: 700; font-variant-numeric: tabular-nums;
+    }
+    .coffee-btn {
+      font: inherit; font-size: 13px; font-weight: 700;
+      padding: 7px 14px; border-radius: 10px; cursor: pointer;
+      background: linear-gradient(180deg, rgba(232, 190, 128, 0.24), rgba(212, 156, 84, 0.16));
+      border: 1px solid rgba(229, 177, 104, 0.55); color: #f8dfa8;
+      transition: background .15s, border-color .15s, transform .08s;
+    }
+    .coffee-btn:hover { background: rgba(229, 177, 104, 0.28); border-color: #f4d397; }
+    .coffee-btn:active { transform: translateY(1px); }
+    .coffee-qr-box {
+      width: 232px; height: 232px; margin: 0 auto; padding: 10px;
+      border-radius: 14px; background: #ffffff;
+      box-shadow: 0 10px 28px rgba(0, 0, 0, 0.4);
+      display: flex; align-items: center; justify-content: center;
+    }
+    .coffee-qr-box img { width: 100%; height: 100%; object-fit: contain; display: block; border-radius: 6px; }
+    .coffee-badge {
+      display: inline-flex; align-items: center; gap: 6px; margin: 0 auto;
+      padding: 4px 12px; border-radius: 999px; font-size: 12px; font-weight: 700;
+      background: rgba(7, 193, 96, 0.14); border: 1px solid rgba(7, 193, 96, 0.42); color: #67e6a3;
+    }
+    @media (max-width: 820px) { .ranked-tiles { grid-template-columns: 1fr; } .profile-kpis.four { grid-template-columns: repeat(2, 1fr); } }
+  </style>
+</head>
+<body>
+  <button id="floatingHomeBtn" class="floating-home" type="button" hidden>← 返回主界面</button>
+
+  <div id="inviteToast" class="invite-toast" hidden>
+    <div id="inviteToastText" style="font-size:13.5px;color:#e8f6ef;font-weight:700"></div>
+    <div style="display:flex;gap:8px">
+      <button id="btnAcceptToastInv" class="small-btn" type="button" style="border-color:#58ce98;color:#82e3b6;font-weight:700">接受并进房</button>
+      <button id="btnDismissToastInv" class="small-btn" type="button">暂不</button>
+    </div>
+  </div>
+
+  <div id="profileModal" class="profile-modal" hidden>
+    <div class="profile-card">
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:10px">
+        <div>
+          <div id="pmName" style="font-size:21px;font-weight:800;color:#f6e7cc">棋手</div>
+          <div id="pmRank" style="font-size:12.5px;margin-top:2px"></div>
+        </div>
+        <button id="pmClose" class="small-btn" type="button">关闭</button>
+      </div>
+      <div class="profile-kpis" id="pmKpis">
+        <div class="profile-kpi"><b id="pmElo">1200</b><span>当前 Elo</span></div>
+        <div class="profile-kpi"><b id="pmPeak">1200</b><span>最高 Elo</span></div>
+        <div class="profile-kpi"><b id="pmRecord">0/0/0</b><span>天梯 胜/负/和</span></div>
+        <div class="profile-kpi" id="pmCasualWrap" hidden><b id="pmCasual">0/0/0</b><span>休闲 胜/负/和</span></div>
+      </div>
+      <div id="pmH2H" style="font-size:13px;color:#cfd6e2;background:rgba(255,255,255,.03);padding:9px 11px;border-radius:9px"></div>
+      <div id="pmHistoryWrap" hidden>
+        <div style="font-size:12.5px;font-weight:700;color:#f3dfb8;margin-bottom:6px">近期天梯历史战绩</div>
+        <div id="pmHistoryList" class="my-hist-list"></div>
+      </div>
+      <div id="pmPrivacyNote" style="font-size:11.5px;color:var(--muted)">仅展示该棋手的公开昵称与战绩，绝不展示密码等私密信息。</div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap" id="pmActions"></div>
+    </div>
+  </div>
+
+  <div id="coffeeModal" class="profile-modal" hidden>
+    <div class="profile-card" style="max-width:400px;text-align:center">
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;text-align:left">
+        <div style="font-size:18px;font-weight:800;color:#f6e7cc">☕ 请作者喝杯咖啡</div>
+        <button id="coffeeClose" class="small-btn" type="button">关闭</button>
+      </div>
+      <div style="font-size:13px;color:var(--text-soft);line-height:1.65;text-align:left">
+        《围环》永久免费，所有功能与神经网络 AI 对弈无需付费即可完整体验。如果你喜欢这款游戏，欢迎自愿随意打赏，支持后续 AI 算力训练与持续更新！
+      </div>
+      <div class="coffee-qr-box">
+        <img src="assets/wechat-coffee-qr.png" alt="微信赞赏二维码">
+      </div>
+      <div class="coffee-badge">微信扫一扫 · 金额完全自愿随意</div>
+      <div style="font-size:11.5px;color:var(--muted)">感谢你的每一份支持与鼓励！</div>
+    </div>
+  </div>
+
+  <section id="home">
+    <div class="hub">
+      <div class="hero">
+        <div>
+          <div class="hero-head">
+            <h1>围环</h1>
+            <span class="model-pill">第 4249 轮 · 50,984 局 · 3层注意力+成环雷达</span>
+          </div>
+          <p class="hero-sub">
+            18×18 拓扑包围围棋：每回合连下两子，以八邻接闭环提走环内全部敌子。
+            支持 GPU 批量搜索、悬停预览 AI 后续推演变化、自动保存棋谱与随时复盘。
+          </p>
+          <div class="hero-cta">
+            <button class="btn-primary" id="navAccountBtn" type="button">登录 / 注册</button>
+          </div>
+        </div>
+
+        <div class="hero-stats">
+          <div class="resume-box">
+            <div class="stat-title">当前存档状态</div>
+            <div class="resume-meta" id="heroSaveText">暂无未完成对局，点击左侧即可开始新对局。</div>
+          </div>
+          <div class="mini-kpis">
+            <div class="kpi"><b id="kpiMatches">0</b><span>已存棋谱</span></div>
+            <div class="kpi"><b id="kpiTiers">难度 1</b><span>已开放 AI 难度</span></div>
+            <div class="kpi"><b>24×</b><span>默认并发批</span></div>
+          </div>
+        </div>
+      </div>
+
+      <div>
+        <div class="sec-head">
+          <h2>休闲模式（自由棋盘 · 自由调参）</h2>
+        </div>
+        <div class="tiles">
+          <button class="tile" data-open="human">
+            <span class="tile-tag">推荐</span>
+            <b>人机对弈</b>
+            <small id="tileHumanDesc">挑战已开放 AI 难度（当前最高：难度 1 · 4249 轮），思考时间与算力完全自由调控</small>
+          </button>
+          <button class="tile" data-open="replay">
+            <span class="tile-tag">AI 复盘</span>
+            <b>棋谱复盘与残局</b>
+            <small>支持实时 AI 分析、整盘胜率曲线、自由摆变化与残局挑战</small>
+          </button>
+          <button class="tile" data-open="selfplay">
+            <span class="tile-tag">观战</span>
+            <b>AI 擂台</b>
+            <small id="tileArenaDesc">自由选配已开放的 AI 难度档位互博，实时查看候选点变化</small>
+          </button>
+          <button class="tile" data-open="local">
+            <span class="tile-tag">双人</span>
+            <b>本地双人</b>
+            <small>同屏面对面轮流落子，支持方形 / 圆形 / 正六边形棋盘、计时与申请和棋</small>
+          </button>
+          <button class="tile" data-open="guest">
+            <span class="tile-tag">多人联机</span>
+            <b>多人好友房</b>
+            <small>支持多人进房观战、执黑/执白抢座、5 档计时+3 次读秒、3 秒稳定开局、观战调 AI</small>
+          </button>
+          <button class="tile" data-open="friends">
+            <span class="tile-tag">社交</span>
+            <b>好友与私聊<span id="friendsUnreadBadge" class="unread-badge" hidden>0</span></b>
+            <small>收发好友请求、实时查看好友在线状态、1 对 1 私聊与随时发送对局邀请</small>
+          </button>
+          <button class="tile" data-open="tutorial">
+            <span class="tile-tag">8 关精通</span>
+            <b>互动新手教程</b>
+            <small>8 关渐进实战教学：斜接提子、正交封地、挂件判定、双子杀招、超级劫与终局保留反击</small>
+          </button>
+          <button class="tile" data-open="lab">
+            <span class="tile-tag">规则</span>
+            <b>规则速查与实验器</b>
+            <small>先看完整围环规则速查，往下翻自由摆盘验证闭环提子与超级劫</small>
+          </button>
+          <button class="tile exit-tile" id="tileExit" type="button" hidden>
+            <span class="tile-tag">系统</span>
+            <b>退出游戏</b>
+            <small>保存所有记录并安全关闭围环桌面窗口</small>
+          </button>
+        </div>
+      </div>
+
+      <div class="ranked-sec">
+        <div class="sec-head">
+          <h2>天梯模式（固定 18×18 方形 · 实时结算 Elo 等级分）</h2>
+          <button class="small-btn" data-open="leaderboard" type="button" id="rankedAccBtn">账号与战绩</button>
+        </div>
+        <div class="tiles ranked-tiles">
+          <button class="tile ranked-tile" data-open="ranked-ai">
+            <span class="tile-tag">天梯人机</span>
+            <b>人机对弈（天梯）</b>
+            <small>固定 18×18 方形 · 自选角/边式 · AI 固定 800 次搜索（消除电脑性能差异）· 玩家 20分+30秒×3 · 结算 Elo</small>
+          </button>
+          <button class="tile ranked-tile" data-open="ranked-match">
+            <span class="tile-tag">真人天梯</span>
+            <b>真人匹配</b>
+            <small>固定 18×18 方形 · 角式/边式/无偏好三级优先匹配 · 双方 15分+30秒×3 · 每人 3 次申请和棋 · 结算 Elo</small>
+          </button>
+          <button class="tile ranked-tile" data-open="leaderboard">
+            <span class="tile-tag">段位榜</span>
+            <b>排行榜与账号</b>
+            <small>注册/切换棋手账号（初始 1200 Elo），查看全部玩家 Elo 排行榜、段位与历史战绩</small>
+          </button>
+        </div>
+      </div>
+
+      <div class="library-card">
+        <div class="sec-head">
+          <h2>历史棋谱与交手棋手</h2>
+          <div class="sec-actions">
+            <input id="importMatchInput" type="file" accept=".json,application/json" hidden>
+            <button id="btnImportMatch" class="small-btn" type="button">导入 JSON 棋谱</button>
+            <button id="btnRefreshMatches" class="small-btn" type="button">刷新列表</button>
+          </div>
+        </div>
+        <div id="opponentsStrip" class="opponents-strip" hidden></div>
+        <div id="matchList" class="match-list">
+          <div class="empty-library">正在读取棋谱库…</div>
+        </div>
+      </div>
+
+      <div class="community-card">
+        <div class="community-info">
+          <div class="community-title">玩家交流、问题反馈与支持作者</div>
+          <div class="community-desc">遇到 Bug、规则疑问、约战好友房或获取新 AI 难度更新，欢迎加入围环官方 QQ 交流群；本游戏永久免费，喜欢也欢迎请作者喝杯咖啡。</div>
+        </div>
+        <div class="community-actions">
+          <span class="qq-pill">QQ 群：2151033167</span>
+          <button id="btnCopyQQGroup" class="small-btn" type="button">一键复制群号</button>
+          <button id="btnOpenCoffee" class="coffee-btn" type="button">☕ 请作者喝杯咖啡</button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <iframe id="human" title="人机对弈" data-src="play.html?mode=latest" allow="autoplay" hidden></iframe>
+  <iframe id="selfplay" title="AI 擂台" data-src="play.html?mode=latest-selfplay" allow="autoplay" hidden></iframe>
+  <iframe id="replay" title="棋谱复盘" data-src="replay.html" allow="autoplay" hidden></iframe>
+  <iframe id="local" title="本地双人" data-src="围环联机.html?local=1" allow="autoplay" hidden></iframe>
+  <iframe id="guest" title="多人好友房" data-src="围环联机.html" allow="autoplay" hidden></iframe>
+  <iframe id="friends" title="好友与私聊" data-src="friends.html" allow="autoplay" hidden></iframe>
+  <iframe id="ranked-ai" title="天梯人机" data-src="play.html?mode=ranked-ai" allow="autoplay" hidden></iframe>
+  <iframe id="ranked-match" title="天梯匹配" data-src="ranked-match.html" allow="autoplay" hidden></iframe>
+  <iframe id="leaderboard" title="天梯排行榜" data-src="leaderboard.html" allow="autoplay" hidden></iframe>
+  <iframe id="online" title="临时房间" data-src="围环联机.html" hidden></iframe>
+  <iframe id="tutorial" title="新手教程" data-src="tutorial.html" hidden></iframe>
+  <iframe id="lab" title="规则速查与实验器" data-src="规则实验器.html" hidden></iframe>
+
+  <script src="js/vendor/mqtt/mqtt.min.js"></script>
+  <script src="js/online-relay.js"></script>
+  <script src="js/rules.js"></script>
+  <script src="js/ai-tiers.js"></script>
+  <script src="js/accounts.js"></script>
+  <script src="js/friends.js"></script>
+  <script src="js/match-record.js"></script>
+  <script>
+    const panels = [...document.querySelectorAll('#home, iframe')];
+    const params = new URLSearchParams(location.search);
+    const Record = window.RingsRecord;
+    const Tiers = window.RingsAITiers;
+    const Accounts = window.RingsAccounts;
+    const Friends = window.RingsFriends;
+    const AI_LOCKED_VIEWS = new Set(['human', 'selfplay', 'replay', 'ranked-ai']);
+    let latestMatchesCache = [];
+    let currentInviteObj = null;
+
+    function syncAccountPill() {
+      const acc = Accounts ? Accounts.getCurrent() : null;
+      const btn = document.querySelector('#navAccountBtn');
+      const rBtn = document.querySelector('#rankedAccBtn');
+      if (acc) {
+        const rk = Accounts.rankTitle(acc.elo);
+        if (btn) {
+          btn.className = 'btn-ghost nav-account';
+          btn.textContent = `👤 ${acc.name} · ${rk.name} · ${acc.elo} Elo`;
+          btn.title = '点击查看个人资料与历史战绩';
+        }
+        if (rBtn) rBtn.textContent = `${acc.name} (${rk.name} · ${acc.elo})`;
+        if (Friends) Friends.ensureConnected();
+      } else {
+        if (btn) {
+          btn.className = 'btn-primary';
+          btn.textContent = '登录 / 注册';
+          btn.title = '注册或登录棋手账号';
+        }
+        if (rBtn) rBtn.textContent = '点击注册/登录账号';
+      }
+      syncSocialIndicators();
+    }
+
+    function syncSocialIndicators() {
+      if (!Friends) return;
+      const st = Friends.getMyState();
+      const badge = document.querySelector('#friendsUnreadBadge');
+      if (badge) {
+        badge.textContent = String(st.totalUnread || 0);
+        badge.hidden = !st.totalUnread;
+      }
+      const toast = document.querySelector('#inviteToast');
+      if (st.invites.length > 0) {
+        currentInviteObj = st.invites[st.invites.length - 1];
+        document.querySelector('#inviteToastText').textContent =
+          `好友 ${currentInviteObj.fromName}（${currentInviteObj.fromElo} Elo）邀请你进行围环对弈！`;
+        toast.hidden = false;
+      } else {
+        currentInviteObj = null;
+        toast.hidden = true;
+      }
+    }
+    syncAccountPill();
+    window.addEventListener('storage', syncAccountPill);
+    window.addEventListener('rings-account-changed', syncAccountPill);
+    window.addEventListener('rings-social-changed', syncSocialIndicators);
+    if (Friends) Friends.onChange(syncSocialIndicators);
+    if (Tiers) {
+      const top = Tiers.highest();
+      const kpiT = document.querySelector('#kpiTiers');
+      if (kpiT) kpiT.textContent = Tiers.summaryText();
+      const hDesc = document.querySelector('#tileHumanDesc');
+      if (hDesc) hDesc.textContent = `挑战已开放 AI 难度（${Tiers.summaryText()}，最高 ${top.detail}），思考时间与算力自由调控`;
+      const aDesc = document.querySelector('#tileArenaDesc');
+      if (aDesc) aDesc.textContent = `自由选配已开放 AI 难度（${Tiers.summaryText()}）对弈观战，实时查看候选点变化`;
+    }
+
+    if (params.has('room')) document.querySelector('#guest').dataset.src =
+      '围环联机.html?' + new URLSearchParams({ room: params.get('room') });
+    if (params.has('position')) document.querySelector('#replay').dataset.src =
+      'replay.html?' + new URLSearchParams({ position: params.get('position') });
+
+    function show(view) {
+      if (Accounts && AI_LOCKED_VIEWS.has(view) && Accounts.getMatchLock()) {
+        alert('你正在进行真人对局，为保证公平，人机对弈与 AI 分析功能已暂时锁定。请结束当前对局后再切换。');
+        return;
+      }
+      if (view !== 'guest' && view !== 'replay') {
+        const url = new URL(location.href);
+        if (url.searchParams.has('room') || url.searchParams.has('position')) {
+          url.searchParams.delete('room');
+          url.searchParams.delete('position');
+          history.replaceState(null, '', url);
+        }
+      }
+      document.querySelector('#floatingHomeBtn').hidden = (view === 'home');
+      for (const panel of panels) {
+        if (panel.id === 'selfplay' && !panel.hidden && view !== panel.id) {
+          panel.contentDocument?.dispatchEvent(new Event('rings-pause-selfplay'));
+        }
+        if (panel.id === 'replay' && !panel.hidden && view !== panel.id) {
+          panel.contentDocument?.dispatchEvent(new Event('rings-panel-hidden'));
+        }
+        panel.hidden = panel.id !== view;
+        if (!panel.hidden && panel.dataset.src && !panel.hasAttribute('src')) {
+          panel.src = panel.dataset.src;
+        }
+      }
+      if (view === 'home') refreshDashboard();
+    }
+
+    function openReplayMatch(matchId) {
+      const frame = document.querySelector('#replay');
+      const targetUrl = 'replay.html' + (matchId ? '?match=' + encodeURIComponent(matchId) : '');
+      frame.dataset.src = targetUrl;
+      frame.src = targetUrl;
+      show('replay');
+    }
+
+    function quitGame() {
+      try {
+        if (window.pywebview && window.pywebview.api && window.pywebview.api.quit) {
+          window.pywebview.api.quit();
+          return;
+        }
+      } catch (e) {}
+      window.close();
+    }
+
+    function formatTime(iso) {
+      if (!iso) return '';
+      const d = new Date(iso);
+      if (isNaN(d.getTime())) return '';
+      const pad = n => String(n).padStart(2, '0');
+      return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+    }
+
+    function winnerLabel(item) {
+      if (item.winner === 'black') return '黑胜';
+      if (item.winner === 'white') return '白胜';
+      if (item.winner === 'draw') return '平局';
+      return item.finished ? '已终局' : '进行中';
+    }
+
+    function joinRoomInHub(room, asHost) {
+      const frame = document.querySelector('#guest');
+      const url = '围环联机.html?room=' + encodeURIComponent(room) + '&autojoin=1' + (asHost ? '&ashost=1' : '');
+      frame.dataset.src = url;
+      frame.src = url;
+      show('guest');
+    }
+
+    function openMyProfileModal() {
+      const acc = Accounts ? Accounts.getCurrent() : null;
+      if (!acc) { show('leaderboard'); return; }
+      const rk = Accounts.rankTitle(acc.elo);
+      const r = acc.ranked || { wins: 0, losses: 0, draws: 0, games: 0 };
+      const c = acc.casual || { wins: 0, losses: 0, draws: 0, games: 0 };
+      const wr = r.games > 0 ? Math.round(((r.wins + 0.5 * r.draws) / r.games) * 100) + '%' : '—';
+
+      document.querySelector('#pmName').textContent = acc.name;
+      document.querySelector('#pmRank').innerHTML =
+        `<span style="color:${rk.color};font-weight:700">${rk.name}</span> · 天梯胜率 ${wr}` +
+        (acc.createdAt ? ` · 注册于 ${formatTime(acc.createdAt).slice(0, 10)}` : '');
+
+      const kpis = document.querySelector('#pmKpis');
+      kpis.classList.add('four');
+      document.querySelector('#pmElo').textContent = String(acc.elo);
+      document.querySelector('#pmPeak').textContent = String(acc.peakElo || acc.elo);
+      document.querySelector('#pmRecord').textContent = `${r.wins}/${r.losses}/${r.draws}`;
+      document.querySelector('#pmCasualWrap').hidden = false;
+      document.querySelector('#pmCasual').textContent = `${c.wins}/${c.losses}/${c.draws}`;
+
+      const totalLocal = latestMatchesCache.length;
+      document.querySelector('#pmH2H').textContent =
+        `天梯累计 ${r.games} 局，休闲累计 ${c.games} 局，本机棋谱库已自动保存 ${totalLocal} 盘对局。`;
+
+      const histWrap = document.querySelector('#pmHistoryWrap');
+      const histList = document.querySelector('#pmHistoryList');
+      histWrap.hidden = false;
+      const hist = Array.isArray(acc.history) ? acc.history.slice(0, 15) : [];
+      if (!hist.length) {
+        histList.innerHTML = '<div style="font-size:12.5px;color:var(--muted);text-align:center;padding:12px">暂无天梯历史战绩，去天梯人机或真人匹配开一局吧！</div>';
+      } else {
+        histList.replaceChildren(...hist.map(h => {
+          const row = document.createElement('div');
+          row.className = 'my-hist-row';
+          const modeTxt = h.mode === 'ranked-match' ? '真人天梯' : '天梯人机';
+          const resTxt = h.result === 'win' ? '胜' : (h.result === 'draw' ? '和' : '负');
+          const resCol = h.result === 'win' ? '#58ce98' : (h.result === 'draw' ? '#e5b168' : '#ee6a76');
+          const dStr = (h.delta >= 0 ? '+' : '') + h.delta;
+          const left = document.createElement('div');
+          left.innerHTML = `<span style="color:${resCol};font-weight:800;margin-right:6px">${resTxt}</span><b>${modeTxt}</b> vs ${h.opponent || '对手'} <span style="color:var(--muted);font-size:11px;margin-left:4px">${formatTime(h.at).slice(5)}</span>`;
+          const right = document.createElement('span');
+          right.style.cssText = `font-weight:700;color:${h.delta >= 0 ? '#58ce98' : '#ee6a76'};font-variant-numeric:tabular-nums`;
+          right.textContent = `${dStr} (${h.eloAfter})`;
+          row.append(left, right);
+          return row;
+        }));
+      }
+
+      document.querySelector('#pmPrivacyNote').textContent = '这是你当前登录的账号信息，其他玩家仅能看到你的公开昵称、段位、Elo 与公开战绩。';
+
+      const act = document.querySelector('#pmActions');
+      act.replaceChildren();
+      const bLb = document.createElement('button');
+      bLb.className = 'small-btn'; bLb.textContent = '排行榜与账号管理';
+      bLb.style.cssText = 'border-color:#e5b168;color:#f8dfa8';
+      bLb.onclick = () => { document.querySelector('#profileModal').hidden = true; show('leaderboard'); };
+      const bOut = document.createElement('button');
+      bOut.className = 'small-btn'; bOut.textContent = '退出登录';
+      bOut.style.cssText = 'border-color:rgba(232,106,118,.5);color:#f49ca5';
+      bOut.onclick = () => {
+        Accounts.logout();
+        document.querySelector('#profileModal').hidden = true;
+        syncAccountPill();
+      };
+      act.append(bLb, bOut);
+      document.querySelector('#profileModal').hidden = false;
+    }
+
+    function openPlayerProfile(name, accountId, fallbackElo) {
+      if (!name) return;
+      const pub = (Friends && Friends.findPublicPlayer(accountId || name)) || null;
+      const elo = (pub && pub.elo) || fallbackElo || 1200;
+      const peak = (pub && pub.peakElo) || elo;
+      const r = (pub && pub.ranked) || { wins: 0, losses: 0, draws: 0, games: 0 };
+      const rk = Accounts ? Accounts.rankTitle(elo) : { name: '棋手', color: '#e5b168' };
+      const targetId = (pub && pub.id) || accountId || '';
+      const curAcc = Accounts ? Accounts.getCurrent() : null;
+      const isSelf = Boolean(curAcc && (curAcc.id === targetId || curAcc.name === name));
+      if (isSelf) { openMyProfileModal(); return; }
+
+      document.querySelector('#pmKpis').classList.remove('four');
+      document.querySelector('#pmCasualWrap').hidden = true;
+      document.querySelector('#pmHistoryWrap').hidden = true;
+      document.querySelector('#pmPrivacyNote').textContent = '仅展示该棋手的公开昵称与战绩，绝不展示密码等私密信息。';
+
+      // 计算与我的交手统计
+      let h2hTotal = 0, myWins = 0;
+      latestMatchesCache.forEach(m => {
+        const matchB = (targetId && m.blackAccountId === targetId) || m.blackName === name;
+        const matchW = (targetId && m.whiteAccountId === targetId) || m.whiteName === name;
+        if (!matchB && !matchW) return;
+        h2hTotal++;
+        if (matchB && m.winner === 'white') myWins++;
+        if (matchW && m.winner === 'black') myWins++;
+      });
+
+      document.querySelector('#pmName').textContent = name;
+      const rEl = document.querySelector('#pmRank');
+      const onlineSt = (Friends && targetId) ? Friends.getStatus(targetId) : 'offline';
+      const stTxt = onlineSt === 'online' ? '🟢 在线' : (onlineSt === 'in-match' ? '🟡 对局中' : '⚪ 离线');
+      rEl.innerHTML = `<span style="color:${rk.color};font-weight:700">${rk.name}</span> · ${stTxt}`;
+      document.querySelector('#pmElo').textContent = String(elo);
+      document.querySelector('#pmPeak').textContent = String(peak);
+      document.querySelector('#pmRecord').textContent = `${r.wins}/${r.losses}/${r.draws}`;
+      document.querySelector('#pmH2H').textContent = isSelf
+        ? '这是你当前登录的账号。'
+        : `历史棋谱交手记录：共与该棋手下过 ${h2hTotal} 局（我方胜 ${myWins} 局）。`;
+
+      const act = document.querySelector('#pmActions');
+      act.replaceChildren();
+      if (!isSelf && Friends && targetId) {
+        if (Friends.isFriend(targetId)) {
+          const bDm = document.createElement('button');
+          bDm.className = 'small-btn'; bDm.textContent = '发私聊';
+          bDm.onclick = () => {
+            document.querySelector('#profileModal').hidden = true;
+            const ff = document.querySelector('#friends');
+            ff.dataset.src = 'friends.html?chat=' + encodeURIComponent(targetId);
+            ff.src = ff.dataset.src;
+            show('friends');
+          };
+          const bInv = document.createElement('button');
+          bInv.className = 'small-btn'; bInv.textContent = '邀请对弈';
+          bInv.style.cssText = 'border-color:#58ce98;color:#82e3b6';
+          bInv.onclick = () => {
+            const res = Friends.sendGameInvite(targetId);
+            if (!res.ok) { alert(res.error); return; }
+            document.querySelector('#profileModal').hidden = true;
+            joinRoomInHub(res.invite.room, true);
+          };
+          act.append(bDm, bInv);
+        } else {
+          const bAdd = document.createElement('button');
+          bAdd.className = 'small-btn'; bAdd.textContent = '发送好友请求';
+          bAdd.style.cssText = 'border-color:#e5b168;color:#f8dfa8';
+          bAdd.onclick = () => {
+            if (Accounts && targetId) Accounts.upsertPeerProfile({ id: targetId, name, elo, peakElo: peak, ranked: r });
+            const res = Friends.sendFriendRequest(targetId || name);
+            alert(res.ok ? `已向「${name}」发送好友请求！` : res.error);
+          };
+          act.append(bAdd);
+        }
+      }
+      document.querySelector('#profileModal').hidden = false;
+    }
+
+    async function refreshDashboard() {
+      const listEl = document.querySelector('#matchList');
+      const oppStrip = document.querySelector('#opponentsStrip');
+      const kpiEl = document.querySelector('#kpiMatches');
+      const saveTextEl = document.querySelector('#heroSaveText');
+
+      // 检查最近人机存档
+      try {
+        const lastHuman = await Record.load('human');
+        if (lastHuman && Array.isArray(lastHuman.moves) && lastHuman.moves.length > 0) {
+          const lay = lastHuman.layout === 'side' ? '边式' : '角式';
+          saveTextEl.textContent = `检测到上次人机对局（${lay} · 已下 ${lastHuman.moves.length} 手），进入人机对弈可点击“继续上次对局”。`;
+        } else {
+          saveTextEl.textContent = '暂无未完成对局，在下方休闲模式或天梯模式选择即可开始。';
+        }
+      } catch (e) {}
+
+      // 读取已保存棋谱列表与曾交手的所有人类棋手
+      try {
+        const matches = await Record.listMatches();
+        latestMatchesCache = matches;
+        kpiEl.textContent = String(matches.length);
+
+        const curAcc = Accounts ? Accounts.getCurrent() : null;
+        const metMap = new Map();
+        matches.forEach(item => {
+          [['blackName', 'blackAccountId', 'blackElo'], ['whiteName', 'whiteAccountId', 'whiteElo']].forEach(([nk, ik, ek]) => {
+            const nm = item[nk];
+            const id = item[ik];
+            if (!nm || /AI|难度|轮|本地|神经网络|导入/.test(nm)) return;
+            if (curAcc && (id === curAcc.id || nm === curAcc.name)) return;
+            const key = id || nm;
+            const prev = metMap.get(key) || { name: nm, id: id || '', elo: item[ek] || 1200, games: 0 };
+            prev.games++;
+            if (item[ek]) prev.elo = item[ek];
+            metMap.set(key, prev);
+          });
+        });
+
+        if (metMap.size > 0) {
+          oppStrip.hidden = false;
+          const label = document.createElement('span');
+          label.style.cssText = 'font-size:12.5px;color:var(--muted);align-self:center;margin-right:4px';
+          label.textContent = '交手过的棋手（点击查看公开信息）：';
+          oppStrip.replaceChildren(label, ...Array.from(metMap.values()).map(op => {
+            const b = document.createElement('button');
+            b.type = 'button';
+            b.className = 'opp-chip';
+            b.textContent = `${op.name}（${op.games}局）`;
+            b.onclick = () => openPlayerProfile(op.name, op.id, op.elo);
+            return b;
+          }));
+        } else {
+          oppStrip.hidden = true;
+        }
+
+        if (!matches.length) {
+          listEl.innerHTML = '<div class="empty-library">棋谱库暂时为空。所有模式的完成对局都会自动保存，点开对手名字即可查看公开战绩与加好友。</div>';
+          return;
+        }
+        listEl.replaceChildren(...matches.map(item => {
+          const row = document.createElement('div');
+          row.className = 'match-item';
+
+          const main = document.createElement('div');
+          main.className = 'match-main';
+          const title = document.createElement('div');
+          title.className = 'match-title';
+          const bName = item.blackName || '黑方';
+          const wName = item.whiteName || '白方';
+          const mkNameNode = (nm, accId, eloVal) => {
+            if (!nm || /AI|难度|轮|本地|神经网络/.test(nm)) return document.createTextNode(nm);
+            const btn = document.createElement('button');
+            btn.type = 'button';
+            btn.className = 'name-link';
+            btn.textContent = nm;
+            btn.title = '点击查看棋手公开信息';
+            btn.onclick = () => openPlayerProfile(nm, accId, eloVal);
+            return btn;
+          };
+          title.append(mkNameNode(bName, item.blackAccountId, item.blackElo), document.createTextNode('（黑） vs '), mkNameNode(wName, item.whiteAccountId, item.whiteElo), document.createTextNode('（白）'));
+          const sub = document.createElement('div');
+          sub.className = 'match-sub';
+          const lay = item.layout === 'side' ? '边式' : '角式';
+          const movesN = Array.isArray(item.moves) ? item.moves.length : 0;
+          sub.textContent = `${formatTime(item.savedAt)} · ${lay} · 共 ${movesN} 手 · ${winnerLabel(item)}`;
+          main.append(title, sub);
+
+          const sc = document.createElement('div');
+          sc.className = 'match-score';
+          sc.textContent = item.resigned ? '中盘认输'
+            : (item.endReason === 'timeout' ? '超时判负'
+              : (item.endReason === 'draw-agreed' ? '协议和棋'
+                : ((item.scoreBlack != null && item.scoreWhite != null)
+                  ? `黑 ${item.scoreBlack} : 白 ${item.scoreWhite}`
+                  : `${movesN} 手`)));
+
+          const btns = document.createElement('div');
+          btns.className = 'match-btns';
+          const bReplay = document.createElement('button');
+          bReplay.className = 'small-btn';
+          bReplay.textContent = '复盘查看';
+          bReplay.onclick = () => openReplayMatch(item.id);
+
+          const bExport = document.createElement('button');
+          bExport.className = 'small-btn';
+          bExport.textContent = '导出';
+          bExport.onclick = () => Record.download(item, `围环_${item.id}.json`);
+
+          const bDel = document.createElement('button');
+          bDel.className = 'small-btn';
+          bDel.textContent = '删除';
+          bDel.onclick = async () => {
+            await Record.deleteMatch(item.id);
+            refreshDashboard();
+          };
+
+          btns.append(bReplay, bExport, bDel);
+          row.append(main, sc, btns);
+          return row;
+        }));
+      } catch (e) {
+        listEl.innerHTML = '<div class="empty-library">读取棋谱库失败，请点击刷新重试。</div>';
+      }
+    }
+
+    document.querySelectorAll('[data-open]').forEach(el => { el.onclick = () => show(el.dataset.open); });
+    document.querySelector('#navAccountBtn').onclick = () => {
+      if (Accounts && Accounts.getCurrent()) openMyProfileModal();
+      else show('leaderboard');
+    };
+    document.querySelector('#btnCopyQQGroup').onclick = async () => {
+      const btn = document.querySelector('#btnCopyQQGroup');
+      try {
+        await navigator.clipboard.writeText('2151033167');
+        btn.textContent = '已复制 2151033167';
+      } catch (_) {
+        window.prompt('复制围环官方 QQ 交流群号：', '2151033167');
+        btn.textContent = '已弹出群号';
+      }
+      setTimeout(() => { btn.textContent = '一键复制群号'; }, 2200);
+    };
+    document.querySelector('#btnOpenCoffee').onclick = () => {
+      document.querySelector('#coffeeModal').hidden = false;
+    };
+    document.querySelector('#coffeeClose').onclick = () => {
+      document.querySelector('#coffeeModal').hidden = true;
+    };
+    document.querySelector('#coffeeModal').onclick = ev => {
+      if (ev.target.id === 'coffeeModal') ev.target.hidden = true;
+    };
+    document.querySelector('#floatingHomeBtn').onclick = () => show('home');
+    document.querySelector('#pmClose').onclick = () => { document.querySelector('#profileModal').hidden = true; };
+    document.querySelector('#profileModal').onclick = ev => { if (ev.target.id === 'profileModal') ev.target.hidden = true; };
+    document.querySelector('#btnAcceptToastInv').onclick = () => {
+      if (!currentInviteObj || !Friends) return;
+      const r = currentInviteObj.room;
+      Friends.dismissInvite(currentInviteObj.id);
+      joinRoomInHub(r, false);
+    };
+    document.querySelector('#btnDismissToastInv').onclick = () => {
+      if (currentInviteObj && Friends) Friends.dismissInvite(currentInviteObj.id);
+    };
+    document.querySelector('#tileExit').onclick = quitGame;
+    document.querySelector('#btnRefreshMatches').onclick = refreshDashboard;
+    document.querySelector('#btnImportMatch').onclick = () => document.querySelector('#importMatchInput').click();
+    document.querySelector('#importMatchInput').onchange = async ev => {
+      const file = ev.target.files && ev.target.files[0];
+      ev.target.value = '';
+      if (!file) return;
+      try {
+        const parsed = JSON.parse(await file.text());
+        const states = Record.readLocal(parsed);
+        const last = states.at(-1);
+        const sc = window.RingsRules.scores(last);
+        const win = last.over ? window.RingsRules.resolveWinner(last) : null;
+        await Record.saveMatch(Object.assign({}, parsed, {
+          blackName: parsed.blackName || '导入棋谱(黑)',
+          whiteName: parsed.whiteName || '导入棋谱(白)',
+          scoreBlack: sc.black,
+          scoreWhite: sc.white,
+          winner: win,
+          finished: last.over
+        }));
+        refreshDashboard();
+      } catch (err) {
+        alert('导入失败：' + (err.message || err));
+      }
+    };
+
+    window.addEventListener('message', ev => {
+      const msg = ev.data;
+      if (!msg || typeof msg !== 'object') return;
+      if (msg.type === 'rings-open-view' && msg.view) show(msg.view);
+      else if (msg.type === 'rings-open-replay') openReplayMatch(msg.matchId);
+      else if (msg.type === 'rings-join-room' && msg.room) joinRoomInHub(msg.room, msg.asHost);
+      else if (msg.type === 'rings-matches-updated') refreshDashboard();
+      else if (msg.type === 'rings-account-changed') syncAccountPill();
+      else if (msg.type === 'rings-social-changed') syncSocialIndicators();
+      else if (msg.type === 'rings-quit') quitGame();
+    });
+
+    if (params.has('room')) show('guest');
+    else if (params.has('position')) show('replay');
+    else refreshDashboard();
+  </script>
+</body>
+</html>

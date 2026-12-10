@@ -1,0 +1,794 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>围环 · 天梯真人匹配</title>
+  <link rel="stylesheet" href="css/rules-lab.css">
+  <style>
+    main { max-width: 1180px }
+    .workspace { grid-template-columns: minmax(0, 1fr) minmax(280px, 360px) }
+    .clocks-bar { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; max-width: 720px; margin: 0 auto 10px }
+    .clock-box {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      padding: 8px 12px; border-radius: 10px;
+      background: #111820; border: 1px solid rgba(255,255,255,.08);
+    }
+    .clock-box.active-turn { border-color: #e5b168; box-shadow: 0 0 0 1px rgba(229,177,104,.28) inset }
+    .clock-box.danger { border-color: #ee6a76; background: rgba(238,106,118,.12) }
+    .stone-dot { width: 15px; height: 15px; border-radius: 50%; flex-shrink: 0 }
+    .stone-dot.b { background: radial-gradient(circle at 35% 35%, #5b6373, #11151d); border: 1px solid rgba(255,255,255,.2) }
+    .stone-dot.w { background: radial-gradient(circle at 35% 35%, #fff, #cfc5b4); border: 1px solid rgba(60,40,20,.25) }
+    .clock-who { display: flex; align-items: center; gap: 8px; min-width: 0 }
+    .clock-name { font-weight: 700; font-size: 13.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+    .clock-main { font-weight: 800; font-size: 15px; font-variant-numeric: tabular-nums; text-align: right }
+    .clock-sub { font-size: 11px; color: var(--muted); text-align: right }
+    .clock-box.danger .clock-main { color: #ff8e99 }
+
+    .board-stage { width: 100%; max-width: 720px; aspect-ratio: 1/1; margin: 0 auto; position: relative }
+    #board-canvas { width: 100%; height: 100%; display: block; cursor: pointer; touch-action: none }
+    #board-canvas.readonly { cursor: default }
+
+    .queue-overlay {
+      position: absolute; inset: 16px; z-index: 5;
+      background: rgba(11, 16, 24, 0.90); backdrop-filter: blur(8px);
+      border: 1px solid rgba(229,177,104,.38); border-radius: 16px;
+      padding: 24px 26px; display: flex; flex-direction: column; justify-content: center; gap: 14px;
+    }
+    .queue-overlay h2 { margin: 0; text-align: center; color: #f6ddb0; font-size: 22px }
+    .pref-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px }
+    .pref-btn {
+      padding: 12px 10px; border-radius: 10px; font-size: 15px; font-weight: 700;
+      background: #121a26; border: 1px solid rgba(255,255,255,.14); color: var(--ink); cursor: pointer;
+    }
+    .pref-btn.active {
+      border-color: #e5b168; background: rgba(229,177,104,.20); color: #f8dfa8;
+      box-shadow: 0 0 0 1px rgba(229,177,104,.35) inset;
+    }
+    .rule-note {
+      background: rgba(255,255,255,.035); border: 1px solid rgba(255,255,255,.09);
+      border-radius: 10px; padding: 11px 13px; font-size: 12.5px; line-height: 1.7; color: #cfd5df;
+    }
+    .rule-note strong { color: #f6ddb0 }
+    .big-match-btn {
+      width: 100%; padding: 14px; border-radius: 12px; font-size: 17px; font-weight: 800;
+      background: linear-gradient(135deg, #e5b168, #c78d3c); color: #171410; border: 0; cursor: pointer;
+    }
+    .big-match-btn.cancel { background: #262f3e; color: #f4efe6; border: 1px solid rgba(255,255,255,.16) }
+    .big-match-btn:disabled { opacity: .5; cursor: not-allowed }
+    .auth-bar {
+      display: flex; gap: 8px; align-items: center; flex-wrap: wrap;
+      padding: 10px 12px; border-radius: 10px;
+      background: rgba(229,177,104,.10); border: 1px solid rgba(229,177,104,.32);
+      font-size: 13px;
+    }
+    .auth-bar input {
+      flex: 1; min-width: 150px; padding: 7px 10px; border-radius: 7px;
+      background: #0d131c; border: 1px solid rgba(255,255,255,.14); color: var(--ink);
+    }
+    .elo-result {
+      padding: 10px 12px; border-radius: 10px; font-weight: 800; text-align: center;
+      background: rgba(88,206,152,.14); border: 1px solid rgba(88,206,152,.35); color: #82e3b6;
+    }
+    .elo-result.neg { background: rgba(238,106,118,.14); border-color: rgba(238,106,118,.35); color: #ff949e }
+    .turn-live { color: var(--accent) }
+    [hidden] { display: none !important }
+    @media (max-width: 840px) { .workspace { grid-template-columns: 1fr } }
+  </style>
+</head>
+<body>
+  <main>
+    <header class="page-head">
+      <div>
+        <h1>围环<span> / </span>天梯 · 真人匹配</h1>
+        <p id="mode-detail">固定方形 18×18 · 双方固定 15分钟+30秒×3（超时 3 次判负）· 实时结算 Elo</p>
+      </div>
+      <div style="font-size:13px;color:#f6ddb0;font-weight:700" id="headerAcc">未登录</div>
+    </header>
+
+    <div class="workspace">
+      <section class="board-panel">
+        <div class="board-head">
+          <div><strong id="turn-summary">等待天梯匹配</strong><div id="score"></div></div>
+          <button id="pass" disabled>停一手</button>
+        </div>
+
+        <div class="clocks-bar">
+          <div class="clock-box" id="clock-black">
+            <div class="clock-who"><span class="stone-dot b"></span><span class="clock-name" id="name-black">黑方（匹配中）</span></div>
+            <div><div class="clock-main" id="time-black">15:00</div><div class="clock-sub" id="sub-black">+30s×3</div></div>
+          </div>
+          <div class="clock-box" id="clock-white">
+            <div class="clock-who"><span class="stone-dot w"></span><span class="clock-name" id="name-white">白方（匹配中）</span></div>
+            <div><div class="clock-main" id="time-white">15:00</div><div class="clock-sub" id="sub-white">+30s×3</div></div>
+          </div>
+        </div>
+
+        <div class="board-stage">
+          <canvas id="board-canvas" width="760" height="760" aria-label="天梯棋盘"></canvas>
+
+          <div class="queue-overlay" id="queue-overlay">
+            <h2>天梯真人匹配（18×18 方形）</h2>
+
+            <div class="auth-bar" id="authBox">
+              <span id="authInfo" style="color:#f6ddb0;font-weight:700;flex:1">请先注册或登录账号</span>
+              <button type="button" id="btnGoAuthMatch" hidden style="border-color:#e5b168;color:#f8dfa8">前往注册 / 登录</button>
+            </div>
+
+            <div>
+              <div style="font-size:13px;color:var(--muted);margin-bottom:6px">开局偏好（可随时更改，排队期间也可切换）：</div>
+              <div class="pref-row" role="group" aria-label="开局偏好">
+                <button type="button" class="pref-btn" data-pref="corner">角式</button>
+                <button type="button" class="pref-btn" data-pref="side">边式</button>
+                <button type="button" class="pref-btn active" data-pref="any">无偏好</button>
+              </div>
+            </div>
+
+            <div class="rule-note">
+              <strong>开局偏好匹配规则：</strong><br>
+              · <b>有偏好玩家（角式 / 边式）</b>：优先匹配<b>相同偏好</b>的玩家；若暂无，则匹配<b>无偏好</b>玩家（按你的偏好开局）；若仍无，则匹配<b>偏好冲突</b>的玩家，按 <b>50% 概率</b>随机决定角式或边式。<br>
+              · <b>无偏好玩家</b>：优先匹配<b>有偏好</b>的玩家（按对方偏好开局）；若暂无，则匹配<b>无偏好</b>玩家，按 <b>50% 概率</b>随机决定角式或边式。<br>
+              · <b>固定赛制</b>：方形 18×18 · 双方 <b>15分钟+30秒×3</b>（超时 3 次判负）· 禁悔棋与 AI · 每人 3 次申请和棋。
+            </div>
+
+            <div class="elo-result" id="eloResultBox" hidden></div>
+
+            <button type="button" class="big-match-btn" id="btnQueue">开始天梯匹配</button>
+            <div style="text-align:center;font-size:13px;color:var(--muted)" id="queueStatus">点击上方按钮进入跨网天梯匹配池</div>
+          </div>
+        </div>
+      </section>
+
+      <aside>
+        <section>
+          <h2 style="margin:0 0 8px">开局偏好快捷切换</h2>
+          <div class="pref-row" role="group" aria-label="侧栏开局偏好" style="gap:6px">
+            <button type="button" class="pref-btn side-pref" data-pref="corner" style="padding:8px 6px;font-size:13px">角式</button>
+            <button type="button" class="pref-btn side-pref" data-pref="side" style="padding:8px 6px;font-size:13px">边式</button>
+            <button type="button" class="pref-btn side-pref active" data-pref="any" style="padding:8px 6px;font-size:13px">无偏好</button>
+          </div>
+          <p style="font-size:12px;color:var(--muted);margin:8px 0 0;line-height:1.6">
+            随时可切偏好（对局开始前即时生效）。有偏好：同偏好 → 无偏好 → 冲突 50% 随机；无偏好：有偏好 → 无偏好 50% 随机。
+          </p>
+        </section>
+
+        <section>
+          <h2 style="margin:0 0 8px">天梯对局操作</h2>
+          <div class="actions">
+            <button id="draw-offer" disabled>申请和棋 (3)</button>
+            <button id="resign" disabled>认输</button>
+            <button id="btnNextQueue" disabled>返回匹配</button>
+          </div>
+          <div id="draw-response" class="actions" hidden style="margin-top:8px">
+            <button id="accept-draw" style="border-color:#58ce98;color:#82e3b6">同意和棋</button>
+            <button id="deny-draw">拒绝继续</button>
+          </div>
+          <p id="match-note" style="margin-top:8px;font-size:13px;color:var(--muted)">天梯对局期间不可悔棋，且已锁定 AI 对弈与 AI 分析功能。</p>
+        </section>
+
+        <section>
+          <h2 style="margin:0 0 8px">实时赛况</h2>
+          <div id="matchLog" style="font-size:13px;color:var(--muted);line-height:1.7;min-height:90px">尚未开始对局。</div>
+        </section>
+      </aside>
+    </div>
+  </main>
+
+  <script src="js/rules.js"></script>
+  <script src="js/multi-board.js"></script>
+  <script src="js/clock.js"></script>
+  <script src="js/accounts.js"></script>
+  <script src="js/match-record.js"></script>
+  <script src="js/sound.js"></script>
+  <script src="js/vendor/mqtt/mqtt.min.js"></script>
+  <script src="js/online-relay.js"></script>
+  <script>
+  (function () {
+    'use strict';
+    const MB = window.RingsMultiBoard;
+    const Clock = window.RingsClock;
+    const Accounts = window.RingsAccounts;
+    const relay = window.RingsRelay;
+    const $ = id => document.getElementById(id);
+    const canvas = $('board-canvas');
+    const ctx = canvas.getContext('2d');
+    const PROTOCOL = 'rings-ranked-pvp-v1-rules-' + MB.RULES_VERSION;
+    const PREF_KEY = 'rings.ranked.opening_pref';
+
+    let pref = 'any'; // 'corner' | 'side' | 'any'
+    try {
+      const saved = localStorage.getItem(PREF_KEY);
+      if (['corner', 'side', 'any'].includes(saved)) pref = saved;
+    } catch (_) {}
+
+    let state = 'idle'; // 'idle' | 'queuing' | 'playing' | 'finished'
+    let lobbyConn = null, matchConn = null;
+    let queueStartAt = 0, queueTimer = null, clockTimer = null, lockTimer = null, lastTickAt = 0;
+    const queuePeers = new Map(); // peerId -> { peerId, accountId, name, elo, pref, lastSeen }
+
+    let mySide = 0, opponent = null, opening = 'corner', roomId = '';
+    let game = MB.createGame('square', 'corner');
+    let clockState = Clock.createState('15m30s');
+    let sequence = 0, lastPoint = null, hoverIdx = -1, boardMetric = null;
+    let moveHistory = [];
+    let drawOffersLeft = { 1: 3, 2: 3 };
+    let drawRequest = null; // { direction: 'incoming'|'outgoing' }
+    let endMeta = null;
+    let eloSettled = false;
+
+    const colorName = s => s === MB.BLACK ? '黑方' : '白方';
+    const prefName = p => p === 'corner' ? '角式' : (p === 'side' ? '边式' : '无偏好');
+
+    function syncAuthUI() {
+      const acc = Accounts.getCurrent();
+      if (acc) {
+        const rk = Accounts.rankTitle(acc.elo);
+        $('headerAcc').textContent = `${acc.name} · ${rk.name} · ${acc.elo} Elo`;
+        $('authInfo').textContent = `当前账号：${acc.name}（${acc.elo} Elo · ${acc.ranked.wins}胜 ${acc.ranked.losses}负 ${acc.ranked.draws}和）`;
+        $('btnGoAuthMatch').hidden = true;
+        $('btnQueue').disabled = false;
+      } else {
+        $('headerAcc').textContent = '未登录';
+        $('authInfo').textContent = '天梯匹配需先用昵称与密码注册/登录账号：';
+        $('btnGoAuthMatch').hidden = false;
+        $('btnQueue').disabled = true;
+      }
+    }
+
+    function syncPrefUI() {
+      document.querySelectorAll('.pref-btn').forEach(btn => {
+        btn.classList.toggle('active', btn.dataset.pref === pref);
+        btn.disabled = state === 'playing';
+      });
+    }
+
+    document.querySelectorAll('.pref-btn').forEach(btn => {
+      btn.onclick = () => {
+        if (state === 'playing') return;
+        pref = btn.dataset.pref;
+        try { localStorage.setItem(PREF_KEY, pref); } catch (_) {}
+        syncPrefUI();
+        if (state === 'queuing' && lobbyConn) {
+          sendQueuePing();
+          $('queueStatus').textContent = `已切换偏好为「${prefName(pref)}」，正在按优先级匹配在线对手…`;
+        }
+      };
+    });
+
+    $('btnGoAuthMatch').onclick = () => {
+      if (window.parent && window.parent !== window) {
+        window.parent.postMessage({ type: 'rings-open-view', view: 'leaderboard' }, '*');
+      } else {
+        location.href = 'leaderboard.html';
+      }
+    };
+
+    // ==================== 严格按规则实现三级优先级匹配 ====================
+    function matchPriority(myP, peerP) {
+      if (myP !== 'any') {
+        if (peerP === myP) return 1;        // 1. 相同偏好最高优先
+        if (peerP === 'any') return 2;      // 2. 次优匹配无偏好
+        return 3;                           // 3. 冲突偏好最后兜底（50%随机）
+      } else {
+        if (peerP !== 'any') return 1;      // 无偏好优先匹配有偏好
+        return 2;                           // 其次匹配无偏好（50%随机）
+      }
+    }
+
+    function decideOpening(prefA, prefB) {
+      if (prefA !== 'any' && prefB === prefA) return prefA;
+      if (prefA !== 'any' && prefB === 'any') return prefA;
+      if (prefA === 'any' && prefB !== 'any') return prefB;
+      return Math.random() < 0.5 ? 'corner' : 'side';
+    }
+
+    function sendQueuePing() {
+      const acc = Accounts.getCurrent();
+      if (!lobbyConn || !acc) return;
+      lobbyConn.send({
+        type: 'queue',
+        protocol: PROTOCOL,
+        accountId: acc.id,
+        name: acc.name,
+        elo: acc.elo,
+        pref: pref,
+        queuedAt: queueStartAt,
+      });
+    }
+
+    function tryFindMatch() {
+      if (state !== 'queuing' || !lobbyConn) return;
+      const acc = Accounts.getCurrent();
+      if (!acc) return;
+      const now = Date.now();
+      const waitedSec = (now - queueStartAt) / 1000;
+      const maxAllowedTier = waitedSec < 6 ? 1 : (waitedSec < 14 ? 2 : 3);
+      const maxEloGap = 250 + Math.floor(waitedSec / 8) * 150;
+
+      // 清理超时离线者
+      for (const [pid, p] of queuePeers.entries()) {
+        if (now - p.lastSeen > 8000) queuePeers.delete(pid);
+      }
+
+      const candidates = [];
+      for (const p of queuePeers.values()) {
+        const tier = matchPriority(pref, p.pref);
+        const gap = Math.abs(p.elo - acc.elo);
+        if (tier <= maxAllowedTier && gap <= maxEloGap) {
+          candidates.push({ peer: p, tier, gap });
+        }
+      }
+      candidates.sort((a, b) => a.tier !== b.tier ? a.tier - b.tier : a.gap - b.gap);
+      if (!candidates.length) {
+        const tierHint = maxAllowedTier === 1
+          ? (pref === 'any' ? '优先寻找有偏好对手' : `优先寻找同偏好（${prefName(pref)}）对手`)
+          : maxAllowedTier === 2
+          ? (pref === 'any' ? '放宽至匹配无偏好对手' : '放宽至匹配无偏好对手')
+          : '全池匹配（含冲突偏好 50% 随机开局）';
+        $('queueStatus').textContent = `已排队 ${Math.floor(waitedSec)} 秒 · 在线排队 ${queuePeers.size + 1} 人 · ${tierHint}…`;
+        return;
+      }
+
+      const best = candidates[0].peer;
+      // 确定性防双开：peerId 较小的一方发起建房邀请
+      if (lobbyConn.id < best.peerId) {
+        const newRoom = relay.randomRoom();
+        const chosenOpening = decideOpening(pref, best.pref);
+        const iAmBlack = Math.random() < 0.5;
+        const blackInfo = iAmBlack
+          ? { peerId: lobbyConn.id, accountId: acc.id, name: acc.name, elo: acc.elo }
+          : { peerId: best.peerId, accountId: best.accountId, name: best.name, elo: best.elo };
+        const whiteInfo = iAmBlack
+          ? { peerId: best.peerId, accountId: best.accountId, name: best.name, elo: best.elo }
+          : { peerId: lobbyConn.id, accountId: acc.id, name: acc.name, elo: acc.elo };
+
+        lobbyConn.send({
+          type: 'match-found',
+          protocol: PROTOCOL,
+          to: best.peerId,
+          room: newRoom,
+          opening: chosenOpening,
+          black: blackInfo,
+          white: whiteInfo,
+        });
+        enterMatchedRoom(newRoom, chosenOpening, iAmBlack ? MB.BLACK : MB.WHITE, best);
+      }
+    }
+
+    async function startQueue() {
+      const acc = Accounts.getCurrent();
+      if (!acc) { alert('请先注册或登录账号！'); return; }
+      if (!window.mqtt || !crypto.subtle) { alert('联机组件不可用。'); return; }
+      state = 'queuing';
+      queueStartAt = Date.now();
+      queuePeers.clear();
+      $('eloResultBox').hidden = true;
+      $('btnQueue').textContent = '取消匹配';
+      $('btnQueue').classList.add('cancel');
+      $('queueStatus').textContent = '正在连接天梯跨网匹配池…';
+      syncPrefUI();
+      try {
+        lobbyConn = await relay.openPublic('lobby-v1', msg => {
+          if (!msg || msg.protocol !== PROTOCOL || state !== 'queuing') return;
+          if (msg.type === 'queue') {
+            queuePeers.set(msg.from, {
+              peerId: msg.from,
+              accountId: msg.accountId || '',
+              name: String(msg.name || '棋手').slice(0, 16),
+              elo: Number(msg.elo) || 1200,
+              pref: ['corner', 'side', 'any'].includes(msg.pref) ? msg.pref : 'any',
+              lastSeen: Date.now(),
+            });
+            tryFindMatch();
+          } else if (msg.type === 'match-found' && msg.to === lobbyConn.id && relay.roomPattern.test(msg.room)) {
+            const iAmBlack = msg.black && msg.black.peerId === lobbyConn.id;
+            const opp = iAmBlack ? msg.white : msg.black;
+            enterMatchedRoom(msg.room, msg.opening || 'corner', iAmBlack ? MB.BLACK : MB.WHITE, opp);
+          }
+        }, err => { if (state === 'queuing') cancelQueue(err); });
+        sendQueuePing();
+        clearInterval(queueTimer);
+        queueTimer = setInterval(() => {
+          sendQueuePing();
+          tryFindMatch();
+        }, 2000);
+      } catch (_) {
+        cancelQueue('无法连接跨网匹配服务器，请检查网络。');
+      }
+    }
+
+    function cancelQueue(msg) {
+      clearInterval(queueTimer);
+      if (lobbyConn) { lobbyConn.close(); lobbyConn = null; }
+      queuePeers.clear();
+      state = 'idle';
+      $('btnQueue').textContent = '开始天梯匹配';
+      $('btnQueue').classList.remove('cancel');
+      $('queueStatus').textContent = msg || '已取消匹配。';
+      syncPrefUI();
+    }
+
+    $('btnQueue').onclick = () => {
+      if (state === 'queuing') cancelQueue('已取消匹配。');
+      else startQueue();
+    };
+
+    // ==================== 正式天梯对局房间 ====================
+    async function enterMatchedRoom(room, op, side, oppInfo) {
+      clearInterval(queueTimer);
+      if (lobbyConn) { lobbyConn.close(); lobbyConn = null; }
+      roomId = room;
+      opening = op === 'side' ? 'side' : 'corner';
+      mySide = side;
+      opponent = {
+        accountId: oppInfo.accountId || oppInfo.peerId,
+        name: String(oppInfo.name || '对手').slice(0, 16),
+        elo: Number(oppInfo.elo) || 1200,
+      };
+      Accounts.upsertPeerProfile({ id: opponent.accountId, name: opponent.name, elo: opponent.elo });
+
+      game = MB.createGame('square', opening);
+      clockState = Clock.createState('15m30s');
+      sequence = 0;
+      lastPoint = null;
+      moveHistory = [];
+      drawOffersLeft = { 1: 3, 2: 3 };
+      drawRequest = null;
+      endMeta = null;
+      eloSettled = false;
+      state = 'playing';
+
+      $('queue-overlay').hidden = true;
+      $('matchLog').textContent = `匹配成功！对手：${opponent.name} (${opponent.elo} Elo) · 我方执${colorName(mySide)} · 开局：${opening === 'side' ? '边式' : '角式'} · 限时：15分+30秒×3`;
+
+      try {
+        matchConn = await relay.openRoom(room, onMatchMessage, err => {
+          if (state === 'playing') {
+            $('matchLog').textContent = err;
+          }
+        });
+      } catch (_) {
+        alert('连接天梯对局房失败，请重新匹配。');
+        returnToQueue();
+        return;
+      }
+
+      // 锁定 AI 防止作弊
+      Accounts.setMatchLock({ roomId, side: mySide, mode: 'ranked-pvp' });
+      clearInterval(lockTimer);
+      lockTimer = setInterval(() => {
+        if (state === 'playing') Accounts.setMatchLock({ roomId, side: mySide, mode: 'ranked-pvp' });
+      }, 3000);
+
+      startClockLoop();
+      syncPrefUI();
+      render();
+    }
+
+    function sendMatch(payload) {
+      if (!matchConn) return;
+      matchConn.send({ ...payload, protocol: PROTOCOL }).catch(() => {});
+    }
+
+    function startClockLoop() {
+      clearInterval(clockTimer);
+      lastTickAt = Date.now();
+      clockTimer = setInterval(() => {
+        if (state !== 'playing' || game.over) { clearInterval(clockTimer); return; }
+        const now = Date.now(), dt = now - lastTickAt;
+        lastTickAt = now;
+        const res = Clock.tick(clockState, game.turn, dt);
+        if (res.periodLost && !res.timeout) {
+          $('matchLog').textContent = `${colorName(game.turn)}读秒超时 1 次，还剩 ${res.periodsLeft} 次机会（超时 3 次判负）！`;
+        }
+        if (res.timeout && game.turn === mySide) {
+          sendMatch({ type: 'timeout', side: mySide });
+          finishRankedMatch({ reason: 'timeout', winner: mySide === MB.BLACK ? 'white' : 'black', loserSide: mySide });
+        }
+        renderClocks();
+      }, 200);
+    }
+
+    function onMatchMessage(data) {
+      if (!data || data.protocol !== PROTOCOL || state !== 'playing') return;
+      if (data.type === 'move' && data.sequence === sequence && game.turn !== mySide) {
+        const next = MB.cloneGame(game);
+        let cap = 0;
+        if (data.point === null) MB.pass(next);
+        else {
+          const r = MB.play(next, data.point);
+          if (!r.ok) return;
+          cap = r.captured.length;
+        }
+        applyMatchMove(next, data.point, cap, data.clockState);
+      } else if (data.type === 'draw-offer' && data.side === MB.OTHER[mySide]) {
+        drawOffersLeft[data.side] = Math.max(0, drawOffersLeft[data.side] - 1);
+        drawRequest = { direction: 'incoming' };
+        $('matchLog').textContent = '对手向你提出了协议和棋，请决定是否同意。';
+        render();
+      } else if (data.type === 'draw-answer') {
+        if (data.accepted === true) finishRankedMatch({ reason: 'draw-agreed', winner: 'draw' });
+        else { drawRequest = null; $('matchLog').textContent = '对手拒绝了和棋申请，对局继续。'; render(); }
+      } else if (data.type === 'resign' && data.side === MB.OTHER[mySide]) {
+        finishRankedMatch({ reason: 'resign', winner: mySide === MB.BLACK ? 'black' : 'white', loserSide: data.side });
+      } else if (data.type === 'timeout' && data.side === MB.OTHER[mySide]) {
+        finishRankedMatch({ reason: 'timeout', winner: mySide === MB.BLACK ? 'black' : 'white', loserSide: data.side });
+      }
+    }
+
+    function applyMatchMove(next, pt, cap, syncedClock) {
+      Clock.onMoveDone(clockState, game.turn);
+      if (syncedClock) clockState = Clock.cloneState(syncedClock);
+      lastTickAt = Date.now();
+      game = next;
+      lastPoint = pt;
+      moveHistory.push(pt);
+      sequence++;
+      drawRequest = null;
+      if (window.RingsSound && pt !== null) {
+        if (cap > 0 && window.RingsSound.playCapture) window.RingsSound.playCapture();
+        else if (window.RingsSound.playStone) window.RingsSound.playStone();
+      }
+      if (game.over) {
+        finishRankedMatch({ reason: 'normal', winner: MB.resolveWinner(game) });
+        return;
+      }
+      render();
+    }
+
+    function playMove(pt) {
+      if (state !== 'playing' || game.over || game.turn !== mySide || drawRequest) return;
+      const next = MB.cloneGame(game);
+      let cap = 0;
+      if (pt === null) MB.pass(next);
+      else {
+        const r = MB.play(next, pt);
+        if (!r.ok) {
+          $('matchLog').textContent = game.insideSeal[MB.OTHER[mySide]][pt] ? '该点为对方密封禁着区。' : '这一步不合法（可能触发超级劫）。';
+          return;
+        }
+        cap = r.captured.length;
+      }
+      const nextClock = Clock.cloneState(clockState);
+      Clock.onMoveDone(nextClock, mySide);
+      sendMatch({ type: 'move', sequence, point: pt, clockState: nextClock });
+      applyMatchMove(next, pt, cap, nextClock);
+    }
+
+    function finishRankedMatch(meta) {
+      endMeta = meta;
+      state = 'finished';
+      game.over = true;
+      clearInterval(clockTimer);
+      clearInterval(lockTimer);
+      Accounts.setMatchLock(null);
+      if (matchConn) { matchConn.close(); matchConn = null; }
+
+      const myWon = (mySide === MB.BLACK && meta.winner === 'black') || (mySide === MB.WHITE && meta.winner === 'white');
+      if (window.RingsSound && window.RingsSound.playGameOver) window.RingsSound.playGameOver(myWon);
+
+      if (!eloSettled && opponent) {
+        eloSettled = true;
+        const rKey = meta.winner === 'draw' ? 'draw' : (myWon ? 'win' : 'loss');
+        const settled = Accounts.recordRankedResult({
+          mode: 'ranked-pvp',
+          opponent: opponent.name,
+          oppElo: opponent.elo,
+          result: rKey,
+          reason: meta.reason,
+        });
+        if (settled) {
+          const sign = settled.delta >= 0 ? '+' : '';
+          const box = $('eloResultBox');
+          box.hidden = false;
+          box.className = 'elo-result' + (settled.delta < 0 ? ' neg' : '');
+          box.textContent = `上局结算（${rKey === 'win' ? '胜' : rKey === 'draw' ? '和' : '负'}）：Elo ${settled.eloBefore} → ${settled.eloAfter}（${sign}${settled.delta}）`;
+          $('matchLog').textContent = `对局结束！${box.textContent}`;
+        }
+        syncAuthUI();
+      }
+      // 自动保存天梯真人棋谱（含双方公开名称、账号 ID 与 Elo）
+      if (window.RingsRecord && moveHistory.length > 0 && opponent) {
+        const curAcc = Accounts.getCurrent();
+        const scEnd = MB.scores(game);
+        const meName = curAcc ? curAcc.name : '我方';
+        const meId = curAcc ? curAcc.id : null;
+        const meElo = curAcc ? curAcc.elo : 1200;
+        window.RingsRecord.saveMatch({
+          rules: MB.RULES_VERSION,
+          size: 18,
+          shape: 'square',
+          layout: opening,
+          mode: 'ranked-pvp',
+          moves: moveHistory.slice(),
+          resigned: meta.reason === 'resign' ? meta.loserSide : null,
+          endReason: meta.reason,
+          blackName: mySide === MB.BLACK ? meName : opponent.name,
+          whiteName: mySide === MB.WHITE ? meName : opponent.name,
+          blackAccountId: mySide === MB.BLACK ? meId : opponent.accountId,
+          whiteAccountId: mySide === MB.WHITE ? meId : opponent.accountId,
+          blackElo: mySide === MB.BLACK ? meElo : opponent.elo,
+          whiteElo: mySide === MB.WHITE ? meElo : opponent.elo,
+          scoreBlack: scEnd.black,
+          scoreWhite: scEnd.white,
+          winner: meta.winner,
+          finished: true,
+        }).then(() => {
+          if (window.parent && window.parent !== window) {
+            try { window.parent.postMessage({ type: 'rings-matches-updated' }, '*'); } catch (_) {}
+          }
+        }).catch(() => {});
+      }
+      render();
+    }
+
+    function returnToQueue() {
+      Accounts.setMatchLock(null);
+      state = 'idle';
+      $('queue-overlay').hidden = false;
+      $('btnQueue').textContent = '开始天梯匹配';
+      $('btnQueue').classList.remove('cancel');
+      $('queueStatus').textContent = '可调整开局偏好后再次开始天梯匹配。';
+      syncPrefUI();
+      render();
+    }
+
+    $('pass').onclick = () => playMove(null);
+    $('draw-offer').onclick = () => {
+      if (state !== 'playing' || drawOffersLeft[mySide] <= 0 || drawRequest) return;
+      drawOffersLeft[mySide]--;
+      drawRequest = { direction: 'outgoing' };
+      sendMatch({ type: 'draw-offer', side: mySide });
+      $('matchLog').textContent = `已向对手申请和棋（剩余 ${drawOffersLeft[mySide]} 次机会）。`;
+      render();
+    };
+    $('accept-draw').onclick = () => {
+      if (drawRequest?.direction !== 'incoming') return;
+      sendMatch({ type: 'draw-answer', accepted: true });
+      finishRankedMatch({ reason: 'draw-agreed', winner: 'draw' });
+    };
+    $('deny-draw').onclick = () => {
+      if (drawRequest?.direction !== 'incoming') return;
+      sendMatch({ type: 'draw-answer', accepted: false });
+      drawRequest = null; $('matchLog').textContent = '已拒绝和棋，对局继续。'; render();
+    };
+    $('resign').onclick = () => {
+      if (state !== 'playing') return;
+      if (!window.confirm('确认中盘认输并结算 Elo？')) return;
+      sendMatch({ type: 'resign', side: mySide });
+      finishRankedMatch({ reason: 'resign', winner: mySide === MB.BLACK ? 'white' : 'black', loserSide: mySide });
+    };
+    $('btnNextQueue').onclick = returnToQueue;
+
+    // ==================== 棋盘绘制与交互 ====================
+    function drawBoard() {
+      const rect = canvas.getBoundingClientRect();
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const cssW = Math.max(260, Math.round(rect.width || 680));
+      const cssH = Math.max(260, Math.round(rect.height || 680));
+      if (canvas.width !== Math.round(cssW * dpr) || canvas.height !== Math.round(cssH * dpr)) {
+        canvas.width = Math.round(cssW * dpr); canvas.height = Math.round(cssH * dpr);
+      }
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.clearRect(0, 0, cssW, cssH);
+
+      const topo = game.topo;
+      const pad = cssW * 0.06;
+      const scale = (cssW - pad * 2) / 18;
+      const cx = cssW / 2, cy = cssH / 2;
+      boardMetric = { scale, cx, cy, stoneR: 0.40 * scale };
+      const toPx = pt => [cx + pt.x * scale, cy + pt.y * scale];
+
+      const p0 = toPx({ x: -9.35, y: -9.35 }), p1 = toPx({ x: 9.35, y: 9.35 });
+      const grad = ctx.createLinearGradient(0, 0, cssW, cssH);
+      grad.addColorStop(0, '#dfb87a'); grad.addColorStop(1, '#bd8946');
+      ctx.beginPath(); ctx.roundRect(p0[0], p0[1], p1[0] - p0[0], p1[1] - p0[1], 14);
+      ctx.fillStyle = grad; ctx.fill();
+      ctx.lineWidth = 3; ctx.strokeStyle = '#7b5328'; ctx.stroke();
+
+      const myTurn = state === 'playing' && !game.over && game.turn === mySide;
+      const opp = mySide ? MB.OTHER[mySide] : 0;
+      for (let i = 0; i < topo.N; i++) {
+        const [x, y] = toPx(topo.coords[i]);
+        if (topo.isBoundary[i]) { ctx.fillStyle = 'rgba(84,52,20,0.15)'; ctx.fillRect(x - scale / 2, y - scale / 2, scale, scale); }
+        else if (myTurn && opp && game.cells[i] === MB.EMPTY && game.insideSeal[opp][i]) {
+          ctx.fillStyle = 'rgba(180,62,72,0.14)'; ctx.fillRect(x - scale / 2, y - scale / 2, scale, scale);
+        }
+        ctx.strokeStyle = 'rgba(76,46,20,0.42)'; ctx.lineWidth = 1;
+        ctx.strokeRect(x - scale / 2, y - scale / 2, scale, scale);
+      }
+
+      for (let i = 0; i < topo.N; i++) {
+        const st = game.cells[i];
+        if (!st) continue;
+        const [x, y] = toPx(topo.coords[i]);
+        const r = boardMetric.stoneR;
+        const g = ctx.createRadialGradient(x - r * 0.32, y - r * 0.32, r * 0.08, x, y, r);
+        if (st === MB.BLACK) { g.addColorStop(0, '#5a6170'); g.addColorStop(0.35, '#222731'); g.addColorStop(1, '#0c0f14'); }
+        else { g.addColorStop(0, '#fff'); g.addColorStop(0.55, '#ede7dc'); g.addColorStop(1, '#bfb5a4'); }
+        ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fillStyle = g; ctx.fill();
+      }
+      if (lastPoint !== null && lastPoint >= 0) {
+        const [lx, ly] = toPx(topo.coords[lastPoint]);
+        ctx.beginPath(); ctx.arc(lx, ly, boardMetric.stoneR * 0.38, 0, Math.PI * 2);
+        ctx.lineWidth = 2.2; ctx.strokeStyle = game.cells[lastPoint] === MB.BLACK ? '#f7d58b' : '#c97a1d'; ctx.stroke();
+      }
+    }
+
+    function hitTest(clientX, clientY) {
+      if (!boardMetric) return -1;
+      const rect = canvas.getBoundingClientRect();
+      const px = clientX - rect.left, py = clientY - rect.top;
+      const topo = game.topo;
+      let best = -1, bestD2 = (boardMetric.stoneR * 1.15) ** 2;
+      for (let i = 0; i < topo.N; i++) {
+        const cx = boardMetric.cx + topo.coords[i].x * boardMetric.scale;
+        const cy = boardMetric.cy + topo.coords[i].y * boardMetric.scale;
+        const d2 = (px - cx) ** 2 + (py - cy) ** 2;
+        if (d2 < bestD2) { bestD2 = d2; best = i; }
+      }
+      return best;
+    }
+    canvas.addEventListener('click', ev => {
+      const idx = hitTest(ev.clientX, ev.clientY);
+      if (idx >= 0) playMove(idx);
+    });
+    window.addEventListener('resize', drawBoard);
+
+    function renderClocks() {
+      const acc = Accounts.getCurrent();
+      const myLabel = acc ? `${acc.name} (${acc.elo})` : '我方';
+      const oppLabel = opponent ? `${opponent.name} (${opponent.elo})` : '等待匹配';
+      $('name-black').textContent = state === 'playing' || state === 'finished' ? (mySide === MB.BLACK ? myLabel : oppLabel) : '黑方（待定）';
+      $('name-white').textContent = state === 'playing' || state === 'finished' ? (mySide === MB.WHITE ? myLabel : oppLabel) : '白方（待定）';
+      const fb = Clock.formatSide(clockState, MB.BLACK), fw = Clock.formatSide(clockState, MB.WHITE);
+      $('time-black').textContent = fb.main; $('sub-black').textContent = fb.sub;
+      $('time-white').textContent = fw.main; $('sub-white').textContent = fw.sub;
+      $('clock-black').classList.toggle('active-turn', state === 'playing' && game.turn === MB.BLACK);
+      $('clock-white').classList.toggle('active-turn', state === 'playing' && game.turn === MB.WHITE);
+      $('clock-black').classList.toggle('danger', state === 'playing' && game.turn === MB.BLACK && fb.danger);
+      $('clock-white').classList.toggle('danger', state === 'playing' && game.turn === MB.WHITE && fw.danger);
+    }
+
+    function render() {
+      const sc = MB.scores(game);
+      const hideScore = endMeta && endMeta.reason !== 'normal';
+      $('score').textContent = hideScore
+        ? (endMeta.reason === 'resign' ? '中盘认输结束' : endMeta.reason === 'timeout' ? '读秒超时结束' : '双方协议和棋')
+        : `黑 ${sc.black} 分 · 提 ${game.capCount[MB.BLACK]}　白 ${sc.white} 分 · 提 ${game.capCount[MB.WHITE]}`;
+
+      let t = '等待天梯匹配';
+      if (endMeta) {
+        if (endMeta.reason === 'resign') t = `${colorName(MB.OTHER[endMeta.loserSide])}中盘胜（认输）`;
+        else if (endMeta.reason === 'timeout') t = `${colorName(MB.OTHER[endMeta.loserSide])}超时胜（超时 3 次）`;
+        else if (endMeta.reason === 'draw-agreed') t = '双方协议和棋';
+        else t = ({ black: '黑方胜', white: '白方胜', draw: '和棋' })[endMeta.winner];
+      } else if (state === 'playing') {
+        t = `${colorName(game.turn)}行棋 · 剩 ${game.stonesLeft} 子` + (game.turn === mySide ? '（轮到你）' : '（等待对手）');
+      }
+      $('turn-summary').textContent = t;
+      $('turn-summary').classList.toggle('turn-live', state === 'playing' && game.turn === mySide);
+
+      const leftD = mySide ? (drawOffersLeft[mySide] || 0) : 3;
+      $('draw-offer').textContent = `申请和棋 (${leftD})`;
+      $('draw-offer').disabled = state !== 'playing' || leftD <= 0 || Boolean(drawRequest);
+      $('draw-response').hidden = drawRequest?.direction !== 'incoming';
+      $('pass').disabled = !(state === 'playing' && game.turn === mySide && !drawRequest);
+      $('resign').disabled = state !== 'playing';
+      $('btnNextQueue').disabled = state !== 'finished';
+      canvas.classList.toggle('readonly', !(state === 'playing' && game.turn === mySide));
+
+      renderClocks();
+      drawBoard();
+    }
+
+    window.addEventListener('beforeunload', () => Accounts.setMatchLock(null));
+    window.addEventListener('storage', syncAuthUI);
+    window.addEventListener('rings-account-changed', syncAuthUI);
+    syncAuthUI();
+    syncPrefUI();
+    render();
+  }());
+  </script>
+</body>
+</html>

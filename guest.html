@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>围环 · 好友房</title><link rel="stylesheet" href="css/rules-lab.css">
+  <style>
+    #board button:disabled{opacity:1}
+    input{width:100%;margin:8px 0;padding:8px;background:#111a1e;border:1px solid var(--line);border-radius:6px}
+  </style>
+</head>
+<body>
+<main>
+  <header class="page-head"><h1>围环<span> / </span>好友房</h1></header>
+  <div class="workspace">
+    <section class="board-panel">
+      <div class="board-head"><p id="score"></p><p id="turn"></p></div>
+      <div id="board" aria-label="好友对局棋盘"></div>
+    </section>
+    <aside><section>
+      <div class="actions">
+        <button id="create" disabled>创建好友房</button><button id="join" hidden>加入对局</button>
+        <button id="share" hidden>复制邀请链接</button>
+      </div>
+      <label id="invite" hidden>邀请或旁观链接<input id="url" readonly></label>
+      <p id="status" role="status"></p>
+    </section><section id="game-controls" hidden>
+      <div class="actions">
+        <button id="pass">停一手</button><button id="resign">认输</button>
+        <button id="rematch" hidden>换色再来</button><button id="export">导出棋谱</button>
+      </div>
+    </section></aside>
+  </div>
+</main>
+<script src="js/service-config.js"></script><script src="js/rules.js"></script>
+<script src="js/match-record.js"></script><script src="js/guest.js"></script>
+</body>
+</html>

@@ -1,0 +1,456 @@
+/* ============================================================
+ * 围环 · 神经网络推理（onnxruntime-web）
+ *
+ * 负责两件事：
+ *   1. encode(g)：把 rules.js 的局面编码成网络输入（9、10、11 或 12 个平面）
+ *      —— 必须和 train/engine.py 的 Engine.encode 完全一致
+ *   2. createNet(opts)：加载 train/rings_ai.onnx，提供 evaluate()
+ *
+ * 浏览器里由 nn-worker.js 调用；Node 里 events/测试也可以直接 require。
+ * ============================================================ */
+(function (root, factory) {
+  if (typeof module === 'object' && typeof module.exports === 'object') {
+    module.exports = factory(require('./rules.js'),
+      (typeof globalThis !== 'undefined' && globalThis.ort) || null);
+  } else {
+    root.RingsNN = factory(root.RingsRules, root.ort);
+  }
+})(typeof globalThis !== 'undefined' ? globalThis : this, function (R, ortGlobal) {
+  'use strict';
+
+  var EMPTY = R.EMPTY, BLACK = R.BLACK, WHITE = R.WHITE;
+  var borderCache = {};
+
+  function borderMask(n) {
+    var m = borderCache[n];
+    if (m) return m;
+    m = new Uint8Array(n * n);
+    for (var i = 0; i < n * n; i++) {
+      var c = i % n, r = (i - c) / n;
+      if (c === 0 || c === n - 1 || r === 0 || r === n - 1) m[i] = 1;
+    }
+    borderCache[n] = m;
+    return m;
+  }
+
+  /* 和 train/engine.py 的 Engine.encode 对齐：
+   * 0 己方子 1 对方子 2 己方 4 连通包围圈 3 对方包围圈 4 外缘
+   * 5 外缘里的己方子 6 空点 7 黑白(黑=1) 8 本回合剩余(0/1)
+   * 11 平面版把 2/3 改成仅斜接包围，4/5 改成己方/对方外缘子，
+   * 9/10 分别是己方/对方正交密封。12 平面版末尾增加超级劫禁入图。
+   * 10 平面版从 12 平面版移除 4/5。视角永远是「当前行棋方」。
+   *
+   * 位序：下标 i 就是棋盘下标 i。
+   * （2026-11 之前 engine.py 的 _plane 用 np.unpackbits 默认的 MSB-first，
+   *  等于每 8 格一组翻转、还丢掉了最后 4 个格子；已修正为 bitorder="little"。
+   *  旧 checkpoint 和旧 rings_ai.onnx 是错位编码训出来的，不能再用。）
+   */
+  function computeSideRingThreats(cells, n, attackerColor, targetColor, dangerOut, cutsOut) {
+    var N = n * n;
+    var SRC = 2 * N, SNK = 2 * N + 1, numNodes = 2 * N + 2;
+    var isBorder = borderMask(n);
+    var passable = new Uint8Array(N);
+    var isTarget = new Uint8Array(N);
+    var isEmpty = new Uint8Array(N);
+    var outReach = new Uint8Array(N);
+    var borderSafe = new Uint8Array(N);
+    var visited = new Uint8Array(N);
+    var i, r, c, u, v, k, nr, nc;
+    var dr = [-1, 1, 0, 0], dc = [0, 0, -1, 1];
+
+    dangerOut.fill(0);
+    cutsOut.fill(0);
+    for (i = 0; i < N; i++) {
+      var cell = cells[i];
+      if (cell !== attackerColor) {
+        passable[i] = 1;
+        if (cell === targetColor) isTarget[i] = 1;
+        else isEmpty[i] = 1;
+      }
+    }
+
+    var q = new Int32Array(numNodes);
+    var qh = 0, qt = 0;
+    for (i = 0; i < N; i++) {
+      if (isBorder[i] && passable[i]) { outReach[i] = 1; q[qt++] = i; }
+    }
+    while (qh < qt) {
+      u = q[qh++]; r = (u / n) | 0; c = u - r * n;
+      for (k = 0; k < 4; k++) {
+        nr = r + dr[k]; nc = c + dc[k];
+        if (nr >= 0 && nr < n && nc >= 0 && nc < n) {
+          v = nr * n + nc;
+          if (passable[v] && !outReach[v]) { outReach[v] = 1; q[qt++] = v; }
+        }
+      }
+    }
+
+    qh = 0; qt = 0;
+    for (i = 0; i < N; i++) {
+      if (isBorder[i] && isTarget[i]) { borderSafe[i] = 1; q[qt++] = i; }
+    }
+    while (qh < qt) {
+      u = q[qh++]; r = (u / n) | 0; c = u - r * n;
+      for (k = 0; k < 4; k++) {
+        nr = r + dr[k]; nc = c + dc[k];
+        if (nr >= 0 && nr < n && nc >= 0 && nc < n) {
+          v = nr * n + nc;
+          if (isTarget[v] && !borderSafe[v]) { borderSafe[v] = 1; q[qt++] = v; }
+        }
+      }
+    }
+
+    var comp = new Int32Array(N);
+    var inComp = new Uint8Array(N);
+    var head = new Int32Array(numNodes);
+    var to = new Int32Array(9600);
+    var nxt = new Int32Array(9600);
+    var cap = new Int32Array(9600);
+    var parentEdge = new Int32Array(numNodes);
+    var reachSrc = new Uint8Array(numNodes);
+    var reachSnk = new Uint8Array(numNodes);
+
+    for (i = 0; i < N; i++) {
+      if (!(isTarget[i] && outReach[i] && !borderSafe[i] && !visited[i])) continue;
+      var compLen = 0;
+      qh = 0; qt = 0;
+      visited[i] = 1; q[qt++] = i;
+      while (qh < qt) {
+        u = q[qh++]; comp[compLen++] = u;
+        r = (u / n) | 0; c = u - r * n;
+        for (k = 0; k < 4; k++) {
+          nr = r + dr[k]; nc = c + dc[k];
+          if (nr >= 0 && nr < n && nc >= 0 && nc < n) {
+            v = nr * n + nc;
+            if (isTarget[v] && outReach[v] && !borderSafe[v] && !visited[v]) {
+              visited[v] = 1; q[qt++] = v;
+            }
+          }
+        }
+      }
+
+      inComp.fill(0);
+      for (k = 0; k < compLen; k++) inComp[comp[k]] = 1;
+      head.fill(-1);
+      var edgeCnt = 0;
+
+      for (u = 0; u < N; u++) {
+        if (!outReach[u]) continue;
+        to[edgeCnt] = 2 * u + 1; cap[edgeCnt] = isEmpty[u] ? 1 : 99; nxt[edgeCnt] = head[2 * u]; head[2 * u] = edgeCnt++;
+        to[edgeCnt] = 2 * u;     cap[edgeCnt] = 0;                    nxt[edgeCnt] = head[2 * u + 1]; head[2 * u + 1] = edgeCnt++;
+        if (isBorder[u]) {
+          to[edgeCnt] = 2 * u; cap[edgeCnt] = 99; nxt[edgeCnt] = head[SRC]; head[SRC] = edgeCnt++;
+          to[edgeCnt] = SRC;   cap[edgeCnt] = 0;  nxt[edgeCnt] = head[2 * u]; head[2 * u] = edgeCnt++;
+        }
+        if (inComp[u]) {
+          to[edgeCnt] = SNK;       cap[edgeCnt] = 99; nxt[edgeCnt] = head[2 * u + 1]; head[2 * u + 1] = edgeCnt++;
+          to[edgeCnt] = 2 * u + 1; cap[edgeCnt] = 0;  nxt[edgeCnt] = head[SNK]; head[SNK] = edgeCnt++;
+        }
+        r = (u / n) | 0; c = u - r * n;
+        for (k = 0; k < 4; k++) {
+          nr = r + dr[k]; nc = c + dc[k];
+          if (nr >= 0 && nr < n && nc >= 0 && nc < n) {
+            v = nr * n + nc;
+            if (outReach[v]) {
+              to[edgeCnt] = 2 * v;     cap[edgeCnt] = 99; nxt[edgeCnt] = head[2 * u + 1]; head[2 * u + 1] = edgeCnt++;
+              to[edgeCnt] = 2 * u + 1; cap[edgeCnt] = 0;  nxt[edgeCnt] = head[2 * v];     head[2 * v] = edgeCnt++;
+            }
+          }
+        }
+      }
+
+      var flow = 0;
+      while (flow < 3) {
+        parentEdge.fill(-1);
+        qh = 0; qt = 0;
+        parentEdge[SRC] = -2; q[qt++] = SRC;
+        while (qh < qt && parentEdge[SNK] === -1) {
+          var cur = q[qh++];
+          for (var e = head[cur]; e !== -1; e = nxt[e]) {
+            if (cap[e] > 0) {
+              var nb = to[e];
+              if (parentEdge[nb] === -1) {
+                parentEdge[nb] = e;
+                if (nb === SNK) break;
+                q[qt++] = nb;
+              }
+            }
+          }
+        }
+        if (parentEdge[SNK] === -1) break;
+        var node = SNK;
+        while (node !== SRC) {
+          var pe = parentEdge[node];
+          cap[pe]--; cap[pe ^ 1]++;
+          node = to[pe ^ 1];
+        }
+        flow++;
+      }
+
+      if (flow === 1 || flow === 2) {
+        var val = flow === 1 ? 1.0 : 0.5;
+        for (k = 0; k < compLen; k++) {
+          u = comp[k];
+          if (val > dangerOut[u]) dangerOut[u] = val;
+        }
+        reachSrc.fill(0);
+        qh = 0; qt = 0; reachSrc[SRC] = 1; q[qt++] = SRC;
+        while (qh < qt) {
+          var cs = q[qh++];
+          for (var es = head[cs]; es !== -1; es = nxt[es]) {
+            if (cap[es] > 0 && !reachSrc[to[es]]) { reachSrc[to[es]] = 1; q[qt++] = to[es]; }
+          }
+        }
+        reachSnk.fill(0);
+        qh = 0; qt = 0; reachSnk[SNK] = 1; q[qt++] = SNK;
+        while (qh < qt) {
+          var ct = q[qh++];
+          for (var et = head[ct]; et !== -1; et = nxt[et]) {
+            if (cap[et ^ 1] > 0 && !reachSnk[to[et]]) { reachSnk[to[et]] = 1; q[qt++] = to[et]; }
+          }
+        }
+        for (u = 0; u < N; u++) {
+          if (isEmpty[u] && outReach[u]) {
+            if ((reachSrc[2 * u] && !reachSrc[2 * u + 1]) || (reachSnk[2 * u + 1] && !reachSnk[2 * u])) {
+              if (val > cutsOut[u]) cutsOut[u] = val;
+            }
+          }
+        }
+      }
+    }
+  }
+
+  function encode(g, out, planes = 9, koBanned) {
+    if (![9, 10, 11, 12, 14].includes(planes)) throw Error('模型输入平面数必须为 9、10、11、12 或 14');
+    var basePlanes = planes === 14 ? 10 : planes;
+    var n = g.n, N = g.N;
+    out = out || new Float32Array(planes * N);
+    if (out.length !== planes * N) out = new Float32Array(planes * N);
+    out.fill(0);
+    var me = g.turn, op = R.OTHER[me];
+    var border = basePlanes === 10 ? null : borderMask(n);
+    var emptyPlane = basePlanes === 10 ? 4 : 6;
+    var hardPlane = emptyPlane + 3;
+    var meInside = g.inside[me], opInside = g.inside[op];
+    var meHard = g.inside8[me], opHard = g.inside8[op];
+    for (var i = 0; i < N; i++) {
+      var c = g.cells[i];
+      if (c === me) out[i] = 1;
+      else if (c === op) out[N + i] = 1;
+      if (meInside[i] && (basePlanes === 9 || !meHard[i])) out[2 * N + i] = 1;
+      if (opInside[i] && (basePlanes === 9 || !opHard[i])) out[3 * N + i] = 1;
+      if (border && border[i]) {
+        if (basePlanes === 9 || c === me) out[4 * N + i] = 1;
+        if (c === (basePlanes === 9 ? me : op)) out[5 * N + i] = 1;
+      }
+      if (c === EMPTY) out[emptyPlane * N + i] = 1;
+      if (basePlanes !== 9) {
+        out[hardPlane * N + i] = meHard[i];
+        out[(hardPlane + 1) * N + i] = opHard[i];
+      }
+    }
+    out.fill(me === BLACK ? 1 : 0, (emptyPlane + 1) * N, (emptyPlane + 2) * N);
+    out.fill(g.stonesLeft === 2 ? 1 : 0, (emptyPlane + 2) * N, hardPlane * N);
+    if (basePlanes === 10 || basePlanes === 12) out.set(koBanned || R.superkoBans(g), (basePlanes - 1) * N);
+    if (planes === 14) {
+      computeSideRingThreats(g.cells, n, me, op, out.subarray(10 * N, 11 * N), out.subarray(12 * N, 13 * N));
+      computeSideRingThreats(g.cells, n, op, me, out.subarray(11 * N, 12 * N), out.subarray(13 * N, 14 * N));
+    }
+    return out;
+  }
+
+  function now() {
+    return (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now();
+  }
+
+  /* opts:
+   *   modelUrl   模型地址（http(s):// 或 file://；Node 也可以传 Uint8Array）
+   *   ort        可选，显式传 onnxruntime-web（Node 测试用）
+   *   wasmPaths  ort-wasm-*.wasm / .mjs 所在目录（浏览器里必须是 URL）
+   *   threads    wasm 线程数（默认 min(8, 核数-2)；非 crossOriginIsolated 时强制 1）
+   *   providers  ['webgpu','wasm']（默认） / ['wasm']
+   *   logLevel   'error'（默认）
+   */
+  function createNet(opts) {
+    opts = opts || {};
+    var ort = opts.ort || ortGlobal;
+    if (!ort) return Promise.reject(new Error('onnxruntime-web 没有加载'));
+    var env = ort.env || {};
+    if (opts.wasmPaths) env.wasm.wasmPaths = opts.wasmPaths;
+    var th = opts.threads || 1;
+    // SharedArrayBuffer 需要 crossOriginIsolated（COOP/COEP）；否则强制单线程
+    if (typeof crossOriginIsolated !== 'undefined' && !crossOriginIsolated && th > 1) th = 1;
+    if (th) env.wasm.numThreads = th;
+    if (opts.logLevel) env.logLevel = opts.logLevel;
+    if (env.webgpu) env.webgpu.powerPreference = 'high-performance';
+
+    var providers = opts.providers ||
+      ((typeof navigator !== 'undefined' && navigator.gpu) ? ['webgpu', 'wasm'] : ['wasm']);
+    var t0 = now();
+    var note = null;
+    var gpuName = '';
+
+    var adapterProbe = (providers[0] === 'webgpu' && typeof navigator !== 'undefined' && navigator.gpu && navigator.gpu.requestAdapter)
+      ? navigator.gpu.requestAdapter({ powerPreference: 'high-performance' }).then(function (ad) {
+          if (!ad) return '';
+          var info = ad.info || {};
+          gpuName = (info.description || info.device || info.vendor || '').trim();
+          return gpuName;
+        }).catch(function () { return ''; })
+      : Promise.resolve('');
+
+    function make(list) {
+      return ort.InferenceSession.create(opts.modelUrl, {
+        executionProviders: list,
+        graphOptimizationLevel: 'all'
+      });
+    }
+
+    var p;
+    if (providers[0] === 'webgpu') {
+      p = adapterProbe.then(function () { return make(providers); }).catch(function (err) {
+        note = 'WebGPU 初始化失败，改用 WASM：' + ((err && err.message) || err);
+        return make(['wasm']);
+      });
+    } else {
+      p = make(providers);
+    }
+
+    return p.then(function (sess) {
+      var loadMs = now() - t0;
+      var inputName = (sess.inputNames && sess.inputNames[0]) || 'board';
+      var inputShape = sess.inputMetadata && sess.inputMetadata[0] && sess.inputMetadata[0].shape;
+      var inputPlanes = (inputShape && inputShape[1]) || 9;
+      var batchDim = inputShape ? inputShape[0] : 1;
+      var supportsBatch = typeof batchDim !== 'number' || batchDim <= 0;
+      var outNames = sess.outputNames || ['policy', 'value'];
+      var policyName = outNames[0] || 'policy';
+      var valueName = outNames[1] || 'value';
+      var joint = valueName.startsWith('joint_value_');
+      var evals = 0, evalMs = 0;
+      var backend = (providers[0] === 'webgpu' && !note) ? 'webgpu' : 'wasm';
+      var batchScratch = null;
+      var runQueue = Promise.resolve();
+
+      function runSerialized(feeds) {
+        var job = runQueue.then(function () { return sess.run(feeds); });
+        runQueue = job.catch(function () {});
+        return job;
+      }
+
+      function evaluate(planes) {
+        var tensor = new ort.Tensor('float32', planes, [1, inputPlanes, 18, 18]);
+        var feeds = {};
+        feeds[inputName] = tensor;
+        var t = now();
+        return runSerialized(feeds).then(function (out) {
+          var pt = out[policyName], vt = out[valueName];
+          var pd = pt.data;
+          var policy = new Float32Array(pd.length);
+          policy.set(pd);
+          var ownership = null;
+          if (out.ownership && out.ownership.data) {
+            ownership = new Float32Array(out.ownership.data.length);
+            ownership.set(out.ownership.data);
+          }
+          evalMs += now() - t;
+          evals++;
+          return { policy: policy, value: vt.data[0],
+            wdl: out.wdl ? Array.from(out.wdl.data) : null,
+            score: out.score_mean ? out.score_mean.data[0] : null,
+            ownership: ownership };
+        });
+      }
+
+      function evaluateBatch(planesList) {
+        var b = planesList.length;
+        if (b === 0) return Promise.resolve([]);
+        if (b === 1 || !supportsBatch) {
+          var results = new Array(b);
+          var chain = Promise.resolve();
+          for (var idx = 0; idx < b; idx++) {
+            (function (k) {
+              chain = chain.then(function () {
+                return evaluate(planesList[k]).then(function (r) { results[k] = r; });
+              });
+            })(idx);
+          }
+          return chain.then(function () { return results; });
+        }
+        var planeSize = inputPlanes * 324;
+        var totalLen = b * planeSize;
+        if (!batchScratch || batchScratch.length !== totalLen) {
+          batchScratch = new Float32Array(totalLen);
+        }
+        for (var i = 0; i < b; i++) {
+          batchScratch.set(planesList[i], i * planeSize);
+        }
+        var tensor = new ort.Tensor('float32', batchScratch, [b, inputPlanes, 18, 18]);
+        var feeds = {};
+        feeds[inputName] = tensor;
+        var t = now();
+        return runSerialized(feeds).then(function (out) {
+          var pd = out[policyName].data;
+          var vd = out[valueName].data;
+          var wd = out.wdl ? out.wdl.data : null;
+          var sd = out.score_mean ? out.score_mean.data : null;
+          var pStride = pd.length / b;
+          var res = new Array(b);
+          for (var k = 0; k < b; k++) {
+            var pol = new Float32Array(pStride);
+            pol.set(pd.subarray(k * pStride, (k + 1) * pStride));
+            res[k] = {
+              policy: pol,
+              value: vd[k],
+              wdl: wd ? [wd[k * 3], wd[k * 3 + 1], wd[k * 3 + 2]] : null,
+              score: sd ? sd[k] : null
+            };
+          }
+          evalMs += now() - t;
+          evals += b;
+          return res;
+        });
+      }
+
+      var model = {
+        encode: function (game, koBanned) {
+          if (!joint) return encode(game, undefined, inputPlanes, koBanned);
+          var input = new Float32Array(inputPlanes * game.N);
+          input.set(encode(game, undefined, inputPlanes - 1, koBanned));
+          var opponent = R.OTHER[game.turn];
+          var delta = game.capCount[opponent] - game.capCount[game.turn];
+          for (var i = 0; i < game.N; i++) {
+            delta += Number(game.cells[i] === game.turn) - Number(game.cells[i] === opponent);
+          }
+          input.fill(delta / game.N, (inputPlanes - 1) * game.N);
+          return input;
+        },
+        valueTarget: joint ? 'joint' : valueName === 'score_value' ? 'score' : 'win',
+        hasWdl: outNames.includes('wdl'),
+        hasOwnership: outNames.includes('ownership'),
+        dynamicScoreUtility: outNames.includes('score_mean') ?
+          Number(outNames[4]?.replace('dynamic_score_weight_', '') ?? '0.30') : null,
+        scoreUtility: joint ? Number(valueName.slice('joint_value_'.length)) : 0,
+        supportsBatch: supportsBatch,
+        session: sess,
+        backend: backend,
+        gpuName: gpuName,
+        note: note,
+        loadMs: loadMs,
+        evalCount: function () { return evals; },
+        avgEvalMs: function () { return evals ? evalMs / evals : 0; },
+        evaluate: evaluate,
+        evaluateBatch: evaluateBatch,
+        release: function () { try { return sess.release(); } catch (e) { return null; } }
+      };
+      return model;
+    });
+  }
+
+  return {
+    encode: encode,
+    createNet: createNet,
+    borderMask: borderMask,
+    PLANES: 9
+  };
+});

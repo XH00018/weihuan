@@ -1,0 +1,307 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>围环 · AI 棋谱复盘</title>
+  <link rel="stylesheet" href="css/rules-lab.css">
+  <style>
+    main { max-width: 1380px; }
+    .workspace { grid-template-columns: minmax(0, 1fr) minmax(320px, 395px); gap: 16px; }
+    .board-head { max-width: 720px; margin: 0 auto 10px; }
+    .head-left { display: flex; flex-direction: column; gap: 3px; }
+    .branch-badge {
+      display: inline-flex; align-items: center; gap: 6px; font-size: 12px;
+      padding: 3px 10px; border-radius: 999px;
+      background: rgba(223, 169, 99, 0.14); border: 1px solid rgba(223, 169, 99, 0.4); color: #ecc38a;
+    }
+    .branch-badge.main-mode {
+      background: rgba(255,255,255,0.04); border-color: var(--line); color: var(--muted);
+    }
+
+    /* 棋盘坐标外壳 */
+    .board-frame {
+      width: min(100%, 720px);
+      margin-inline: auto;
+      position: relative;
+    }
+    #board {
+      width: 100%;
+      position: relative;
+    }
+    #board button { overflow: visible; }
+    #board button:disabled { opacity: 1; }
+    #board button.playable:hover { box-shadow: inset 0 0 0 2px var(--accent); z-index: 2; }
+    /* 领地归属叠加 */
+    #board .own-ov {
+      position: absolute; inset: 14%; border-radius: 3px; pointer-events: none; z-index: 1;
+    }
+    #board .own-dead {
+      position: absolute; inset: 31%; border-radius: 50%; pointer-events: none; z-index: 4;
+      border: 2px solid rgba(255, 110, 110, 0.92);
+    }
+    /* AI 候选点圆圈标记 */
+    #board .ai-cand {
+      position: absolute; inset: 5%; border-radius: 50%; z-index: 5;
+      display: flex; flex-direction: column; align-items: center; justify-content: center;
+      pointer-events: none; line-height: 1.05; font-weight: 700;
+      box-shadow: 0 2px 6px rgba(0, 0, 0, 0.45);
+    }
+    #board .ai-cand.rank-0 {
+      background: rgba(34, 177, 110, 0.90); border: 2px solid #b5f5d4; color: #062114;
+    }
+    #board .ai-cand.rank-1 {
+      background: rgba(223, 169, 99, 0.90); border: 2px solid #fae2bc; color: #241604;
+    }
+    #board .ai-cand.rank-n {
+      background: rgba(74, 144, 217, 0.85); border: 1.5px solid #cbe4ff; color: #07192e;
+    }
+    #board .ai-cand.pv-hi {
+      transform: scale(1.12); box-shadow: 0 0 0 2px #fff, 0 3px 10px rgba(0,0,0,0.6);
+    }
+    #board .ai-cand .cw { font-size: clamp(8px, 1.05vw, 11px); }
+    #board .ai-cand .cv { font-size: clamp(7px, 0.8vw, 9px); opacity: 0.85; font-weight: 600; }
+
+    /* 悬停 PV 推演序列子 */
+    #board .pv-stone {
+      position: absolute; inset: 9%; border-radius: 50%; z-index: 6;
+      display: flex; align-items: center; justify-content: center;
+      pointer-events: none; font-weight: 700; font-size: clamp(9px, 1.1vw, 12px);
+      box-shadow: 0 2px 6px rgba(0,0,0,0.5);
+    }
+    #board .pv-stone.pv-b {
+      background: rgba(20, 24, 32, 0.88); color: #f6e7cc; border: 1.5px solid #ecc38a;
+    }
+    #board .pv-stone.pv-w {
+      background: rgba(246, 242, 234, 0.92); color: #16181f; border: 1.5px solid #555;
+    }
+    /* 分支手数角标 */
+    #board .var-num {
+      position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+      z-index: 3; pointer-events: none; font-size: clamp(8px, 0.95vw, 11px); font-weight: 700;
+    }
+    #board .stone-1 .var-num { color: #f6e7cc; }
+    #board .stone-2 .var-num { color: #181a20; }
+
+    .playback-bar {
+      max-width: 720px; margin: 10px auto 0; display: flex; flex-direction: column; gap: 8px;
+    }
+    #progress { width: 100%; accent-color: var(--accent); cursor: pointer; }
+    .step-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
+    #review-step { font-size: 13px; color: #f2efe9; font-weight: 600; }
+    .move-eval-pill {
+      font-size: 12px; color: var(--muted); font-family: ui-monospace, Menlo, monospace;
+    }
+    .move-eval-pill.blunder { color: #f27c87; font-weight: 600; }
+    .move-eval-pill.good { color: #67d39c; }
+
+    /* 全盘胜率曲线 */
+    .chart-box {
+      max-width: 720px; margin: 12px auto 0; padding: 10px 12px;
+      background: rgba(12, 14, 19, 0.72); border: 1px solid var(--line); border-radius: 10px;
+    }
+    .chart-head {
+      display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 6px;
+      font-size: 12px; color: var(--muted);
+    }
+    #winrateChart { width: 100%; height: 112px; display: block; cursor: pointer; }
+
+    /* 右侧 AI 复盘面板 */
+    .ai-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 10px; }
+    .ai-head h2 { margin: 0; }
+    .nn-pill {
+      font-size: 11.5px; padding: 2px 8px; border-radius: 999px;
+      background: rgba(255,255,255,0.06); color: var(--muted); white-space: nowrap;
+    }
+    .nn-pill.ok { background: rgba(82, 196, 140, 0.14); color: #72dba5; }
+    .nn-pill.busy { background: rgba(223, 169, 99, 0.16); color: #f1c686; }
+    .nn-pill.bad { background: rgba(232, 106, 118, 0.16); color: #f38c96; }
+
+    .ai-row { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+    .ai-row label { flex: none; font-size: 12px; }
+    .ai-row select { flex: 1; min-width: 0; }
+    .ai-btn-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-bottom: 10px; }
+    .ai-btn-grid button { width: 100%; text-align: center; }
+    .btn-accent {
+      background: rgba(223, 169, 99, 0.18); border-color: rgba(223, 169, 99, 0.55); color: #f7d7a3; font-weight: 600;
+    }
+
+    .wr-wrap { margin: 8px 0 10px; }
+    .wr-labels {
+      display: flex; justify-content: space-between; align-items: baseline; font-size: 12px; margin-bottom: 4px;
+    }
+    .wr-labels b { color: #f6e7cc; font-variant-numeric: tabular-nums; }
+    .wr-mid { color: var(--accent); font-weight: 600; font-size: 12px; }
+    .wr-track {
+      height: 8px; border-radius: 999px; background: #e8e2d5; overflow: hidden;
+      border: 1px solid rgba(255,255,255,0.16);
+    }
+    .wr-fill {
+      height: 100%; background: linear-gradient(90deg, #1b1f29, #3b4456); transition: width .15s;
+    }
+
+    .cand-table {
+      width: 100%; border-collapse: collapse; font-size: 12px; font-variant-numeric: tabular-nums;
+    }
+    .cand-table th {
+      text-align: left; color: var(--muted); font-weight: 500; padding: 4px 5px;
+      border-bottom: 1px solid var(--line);
+    }
+    .cand-table td { padding: 5px 5px; border-bottom: 1px solid rgba(255,255,255,0.04); }
+    .cand-table tbody tr { cursor: pointer; transition: background .12s; }
+    .cand-table tbody tr:hover, .cand-table tbody tr.pv-active { background: rgba(223, 169, 99, 0.15); }
+    .cand-empty { color: var(--muted); font-size: 12px; padding: 8px 0; text-align: center; }
+    .pv-hint {
+      font-size: 11.5px; color: #ecc38a; min-height: 1.4em; margin-top: 6px;
+    }
+    .own-legend {
+      display: flex; justify-content: space-between; font-size: 11.5px; color: var(--muted);
+      margin-bottom: 6px; padding: 4px 8px; background: rgba(12,14,19,0.55); border-radius: 6px;
+    }
+    #source { max-width: 100%; font-size: 12px; }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body>
+  <main>
+    <header class="page-head">
+      <div>
+        <h1>围环<span> / </span>AI 棋谱复盘</h1>
+        <p>内置 AI 实时分析任意局面，悬停预览变化、点击棋盘自由摆变化，随时一键回退或返回主谱。</p>
+      </div>
+      <div class="actions">
+        <button id="btnUndoVar" disabled title="在变化分支中撤回上一手">撤回变化</button>
+        <button id="btnBackMain" hidden title="放弃当前变化分支，回到原棋谱主线">回到主谱</button>
+        <button id="btnAiPlay" disabled title="让 AI 直接在当前局面走出一手推演变化">AI 走一手</button>
+      </div>
+    </header>
+
+    <div class="workspace">
+      <section class="board-panel">
+        <div class="board-head">
+          <div class="head-left">
+            <div id="score">黑 34 分 · 白 34 分</div>
+            <div id="turnInfo" style="font-size:12px;color:var(--muted)">载入棋谱或直接点击棋盘开始摆棋</div>
+          </div>
+          <span id="branchBadge" class="branch-badge main-mode">主谱复盘 · 点空位可随时摆变化</span>
+        </div>
+
+        <div class="board-frame">
+          <div id="board" aria-label="复盘棋盘"></div>
+        </div>
+
+        <div class="playback-bar">
+          <input id="progress" type="range" value="0" min="0" max="0" aria-label="棋谱进度">
+          <div class="step-row">
+            <span id="review-step">第 0 / 0 手</span>
+            <span id="moveEvalPill" class="move-eval-pill">快捷键：← → 步进 · 空格 开关AI分析</span>
+          </div>
+          <div class="actions">
+            <button id="btnFirst" title="回到开局">|&lt;</button>
+            <button id="btnBack10" title="后退 10 手">-10</button>
+            <button id="previous" title="上一手 (←)">上一手</button>
+            <button id="next" title="下一手 (→)">下一手</button>
+            <button id="btnFwd10" title="前进 10 手">+10</button>
+            <button id="btnLast" title="跳到终局">&gt;|</button>
+            <button id="play">自动播放</button>
+            <button id="pass" title="在变化分支中停一手">停一手</button>
+          </div>
+        </div>
+
+        <div class="chart-box" id="chartBox">
+          <div class="chart-head">
+            <span id="chartTitle">全盘黑方胜率曲线（点击「整盘 AI 扫描」生成，点击曲线跳转手数）</span>
+            <span id="chartMeta"></span>
+          </div>
+          <canvas id="winrateChart"></canvas>
+        </div>
+      </section>
+
+      <aside>
+        <!-- 1. AI 深度分析面板 -->
+        <section>
+          <div class="ai-head">
+            <h2>AI 复盘引擎</h2>
+            <span id="aiStatus" class="nn-pill">待机</span>
+          </div>
+
+          <div class="ai-row">
+            <label for="aiModel">分析难度</label>
+            <select id="aiModel">
+              <option value="lv1" selected>难度 1 · 4249 轮 (5.1万局)</option>
+            </select>
+          </div>
+
+          <div class="ai-btn-grid">
+            <button id="btnAnalyze" class="btn-accent" type="button" aria-pressed="false">开启 AI 分析</button>
+            <button id="btnFullScan" type="button">整盘 AI 扫描</button>
+            <button id="btnToggleCands" type="button" aria-pressed="true">隐藏棋盘选点</button>
+            <button id="btnToggleOwn" type="button" aria-pressed="false">显示领地归属</button>
+          </div>
+
+          <div id="ownLegend" class="own-legend" hidden>
+            <span>■ 黑领地　□ 白领地</span>
+            <span id="ownNote">颜色越深把握越大</span>
+          </div>
+
+          <div id="wrWrap" class="wr-wrap" hidden>
+            <div class="wr-labels">
+              <span>黑 <b id="wrBlack">50.0%</b></span>
+              <span id="wrScore" class="wr-mid">均势</span>
+              <span><b id="wrWhite">50.0%</b> 白</span>
+            </div>
+            <div class="wr-track"><div id="wrFill" class="wr-fill" style="width:50%"></div></div>
+          </div>
+
+          <div id="candWrap">
+            <table class="cand-table">
+              <thead>
+                <tr>
+                  <th>候选点</th>
+                  <th>访问</th>
+                  <th>胜率</th>
+                  <th>目差</th>
+                </tr>
+              </thead>
+              <tbody id="candRows"></tbody>
+            </table>
+            <div id="candEmpty" class="cand-empty">点击「开启 AI 分析」实时推演当前局面（点击候选行可直接走上棋盘）</div>
+          </div>
+          <div id="pvHint" class="pv-hint"></div>
+        </section>
+
+        <!-- 2. 棋谱库与残局 -->
+        <section>
+          <h2>棋谱库与残局</h2>
+          <div class="actions">
+            <button data-mode="human">上次人机</button>
+            <button data-mode="local">上次双人</button>
+            <button data-mode="selfplay">上次自对弈</button>
+            <button id="btnNewBlank">新空谱研究</button>
+          </div>
+          <div id="saved-library" class="saved-list"></div>
+          <p style="margin-top:10px"><label for="source">打开本地 JSON 棋谱</label><br><input id="source" type="file" accept=".json,application/json"></p>
+          <div class="actions" style="margin-top:8px">
+            <button id="export" disabled>导出当前棋谱</button>
+            <button id="share" disabled>分享此局面</button>
+          </div>
+          <label id="share-field" hidden style="display:block;margin-top:8px">局面链接<input id="share-url" readonly style="width:100%;margin-top:4px"></label>
+          <div class="actions" id="challenges" aria-label="残局挑战" style="margin-top:10px"></div>
+          <p id="challenge-status" role="status" style="margin-top:6px"></p>
+          <p id="status" role="status" style="margin-top:4px;color:var(--accent)"></p>
+        </section>
+      </aside>
+    </div>
+  </main>
+
+  <script src="js/vendor/ort/ort.min.js"></script>
+  <script src="js/service-config.js"></script>
+  <script src="js/rules.js"></script>
+  <script src="js/ai-tiers.js"></script>
+  <script src="js/accounts.js"></script>
+  <script src="js/sound.js"></script>
+  <script src="js/match-record.js"></script>
+  <script src="js/nn.js"></script>
+  <script src="js/mcts.js"></script>
+  <script src="js/replay.js"></script>
+</body>
+</html>

@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>围环 · 互动新手教程</title>
+  <link rel="stylesheet" href="css/rules-lab.css">
+  <style>
+    main { max-width: 1120px }
+    .prog-bar-wrap {
+      display: flex; align-items: center; gap: 12px; margin-bottom: 14px;
+      background: #141a24; border: 1px solid rgba(255,255,255,.08);
+      border-radius: 12px; padding: 10px 14px;
+    }
+    .prog-track { flex: 1; height: 8px; border-radius: 999px; background: rgba(255,255,255,.08); overflow: hidden }
+    .prog-fill { height: 100%; background: linear-gradient(90deg, #e5b168, #58ce98); transition: width .25s ease }
+    .choices { display: flex; flex-wrap: wrap; gap: 7px; margin-bottom: 16px }
+    .choices button {
+      padding: 7px 12px; border-radius: 9px; font-size: 13px;
+      background: #141a24; border: 1px solid rgba(255,255,255,.10);
+    }
+    .choices button[aria-pressed="true"] {
+      border-color: #e5b168; background: rgba(229,177,104,.16); color: #f8dfa8; font-weight: 700;
+    }
+    .choices button.cleared::after { content: ' ✓'; color: #58ce98; font-weight: 800 }
+    #board {
+      max-width: 540px;
+      background: linear-gradient(145deg, #deb77a, #c79450);
+      border: 3px solid #7c5429;
+      border-radius: 12px;
+      padding: 8px;
+      box-shadow: 0 12px 28px rgba(0,0,0,.42);
+    }
+    #board button {
+      background: transparent;
+      border: 1px solid rgba(76, 46, 20, .38);
+      position: relative;
+    }
+    #board button:disabled { opacity: 1 }
+    #board button:not(:disabled):hover { background: rgba(229, 177, 104, .28) }
+    #board button.terr-b { background: rgba(88, 206, 152, .34) }
+    #board button.terr-w { background: rgba(238, 106, 118, .28) }
+    #board button.hint-cell::after {
+      content: ''; position: absolute; inset: 22%; border-radius: 50%;
+      border: 3px solid #ffe08a; background: rgba(255, 224, 138, .26);
+      animation: tutPulse 1.1s ease-in-out infinite;
+    }
+    @keyframes tutPulse {
+      0%, 100% { transform: scale(.86); opacity: .7 }
+      50% { transform: scale(1.1); opacity: 1 }
+    }
+    .stage-meta { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 10px }
+    .pill {
+      padding: 3px 10px; border-radius: 999px; font-size: 12px; font-weight: 700;
+      background: rgba(229,177,104,.14); border: 1px solid rgba(229,177,104,.35); color: #f6ddb0;
+    }
+    .pill.mint { background: rgba(88,206,152,.14); border-color: rgba(88,206,152,.35); color: #82e3b6 }
+    .tip-box {
+      margin-top: 10px; padding: 11px 13px; border-radius: 10px;
+      background: rgba(255,255,255,.035); border-left: 3px solid #e5b168;
+      font-size: 13.5px; line-height: 1.65; color: #dcd6ca;
+    }
+    .fb-ok { color: #58ce98; font-weight: 700 }
+    .fb-err { color: #f28a94; font-weight: 600 }
+  </style>
+</head>
+<body>
+  <main>
+    <header class="page-head">
+      <div>
+        <h1>围环<span> / </span>互动新手教程（8 关精通）</h1>
+        <p>边下边学：从八邻接成环、两种环区分、每回合两子杀招，到超级劫与终局保留反击</p>
+      </div>
+    </header>
+
+    <div class="prog-bar-wrap">
+      <strong style="font-size:13.5px;color:#f6ddb0" id="progText">学习进度：0 / 8 关</strong>
+      <div class="prog-track"><div class="prog-fill" id="progFill" style="width:0%"></div></div>
+      <span style="font-size:12.5px;color:var(--muted)" id="turnBadge">黑方行棋</span>
+    </div>
+
+    <div class="choices" id="lessons" aria-label="选择关卡"></div>
+
+    <div class="workspace">
+      <section class="board-panel">
+        <div class="board-head" style="margin-bottom:10px">
+          <div><strong id="scoreLine">黑 0 分 · 白 0 分</strong></div>
+          <span style="font-size:12.5px;color:var(--muted)">绿色格子 = 黑方正交永久领地</span>
+        </div>
+        <div id="board" aria-label="教程棋盘"></div>
+      </section>
+      <aside>
+        <section>
+          <div class="stage-meta">
+            <span class="pill" id="stageNum">第 1 / 8 关</span>
+            <span class="pill mint" id="stageTag">基础提子</span>
+          </div>
+          <h2 id="lesson-title" style="margin-top:0"></h2>
+          <p id="instruction" style="line-height:1.7"></p>
+          <div class="tip-box" id="conceptBox"></div>
+          <p id="feedback" role="status" style="min-height:42px;line-height:1.6"></p>
+          <div class="actions">
+            <button id="btnHint" type="button">显示提示</button>
+            <button id="reset" type="button">重玩本关</button>
+            <button id="next" type="button" disabled style="border-color:#e5b168;color:#f8dfa8">下一关 →</button>
+          </div>
+        </section>
+      </aside>
+    </div>
+  </main>
+  <script src="js/rules.js"></script>
+  <script src="js/sound.js"></script>
+  <script src="js/tutorial.js"></script>
+</body>
+</html>

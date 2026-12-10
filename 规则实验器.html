@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>围环 · 规则速查与实验器</title>
+  <link rel="stylesheet" href="css/rules-lab.css">
+</head>
+<body>
+  <main>
+    <header class="page-head">
+      <div><h1>围环<span> / </span>规则速查与实验器</h1><p>先浏览完整围环 v9 规则速查，往下翻即可自由摆盘验证闭环提子、计分与终局。</p></div>
+      <div class="actions"><a class="jump-btn" href="#lab-workspace">↓ 进入规则实验器</a><button id="undo">上一步</button><button id="redo">下一步</button><button id="share">分享局面</button></div>
+    </header>
+
+    <section class="rules-guide" aria-label="围环规则速查">
+      <div class="rules-guide-head">
+        <h2>围环规则速查（v9 正式版）</h2>
+        <span class="guide-pill">18×18 · 每回合两子 · 闭环提子</span>
+      </div>
+      <ol class="rules-grid">
+        <li><b>1. 外缘预置</b>：最外一圈黑白各占一半（分角式与边式两种开局），内圈 16×16 为主战场。</li>
+        <li><b>2. 落子节奏</b>：黑方第一回合只下 <b>1</b> 子，之后双方每回合各连下 <b>2</b> 子。</li>
+        <li><b>3. 八邻接连通</b>：己方棋子按上下左右及四个斜角（八方向）连成整体。</li>
+        <li><b>4. 合环提子</b>：围环没有“气”，唯一提子方式是<b>新落子参与构成闭环</b>，一举提走该闭环围住的全部敌子；仅共单点的“挂件”不参与该环，正交环与斜接环均可提子。</li>
+        <li><b>5. 两种环</b>：环分为<b>正交环</b>（全由上下左右相邻组成，完全密封）与<b>斜接环</b>（含至少一处斜角接触）。两种环闭合瞬间都会提走环内敌子；区别在于斜接环内对方仍可落子反击，而正交环内部即为己方永久领地。</li>
+        <li><b>6. 禁着领地</b>：对方棋子<b>正交（四方向）密封</b>围住的空点永久禁止落入（斜接软环仍可闯入破环）。</li>
+        <li><b>7. 计分方式</b>：己方得分 = 盘上己方棋子数 + 己方正交密封的空点数。</li>
+        <li><b>8. 超级劫</b>：棋盘状态、当前行棋方与本回合剩余子数完全重复的局面禁止落子，防止无限循环。</li>
+        <li><b>9. 终局与胜负</b>：无主空点归零且剩余填子无法形成提吃，或双方连续停手即终局；分高者胜，同分则累计落子更少者胜。</li>
+      </ol>
+    </section>
+
+    <div class="workspace" id="lab-workspace">
+      <section class="board-panel" aria-label="实验棋盘">
+        <div class="board-head">
+          <div><strong id="turn-summary"></strong><div id="score"></div></div>
+          <label>显示 <select id="overlay">
+            <option value="none">仅棋子</option><option value="8">正交密封区</option><option value="4">含斜接围区</option><option value="moves">着法分类</option>
+          </select></label>
+        </div>
+        <div id="board" aria-label="棋盘"></div>
+        <div id="legend"></div>
+      </section>
+      <aside>
+        <section>
+          <h2>摆盘</h2>
+          <div class="fields">
+            <label>棋盘边长<input id="size" type="number" min="5" max="25" value="9"></label>
+            <label>起始局面<select id="preset">
+              <option value="empty">空棋盘</option><option value="corner">角式开局</option><option value="side">边式开局</option>
+              <option value="sealed">正交环示例</option><option value="diagonal">斜接环示例</option><option value="fill-only">只剩填地示例</option>
+            </select></label>
+          </div>
+          <button id="load">载入局面</button>
+          <div class="actions modes">
+            <button data-mode="play">黑白交替落子</button>
+            <button data-mode="black">摆黑</button><button data-mode="white">摆白</button><button data-mode="erase">擦除</button>
+          </div>
+          <div class="fields">
+            <label>当前执棋<select id="turn"><option value="1">黑方</option><option value="2">白方</option></select></label>
+            <label>本回合剩余<input id="left" type="number" min="1" max="9"></label>
+          </div>
+        </section>
+        <section>
+          <h2>规则</h2>
+          <div class="fields">
+            <label>每回合落子数<input id="turn-size" type="number" min="1" max="9"></label>
+            <label>终局判定<select id="end">
+              <option value="standard">无主空点归零且填子无法提吃</option><option value="no-progress">当前方无非填地着法</option><option value="manual">手动结算</option>
+            </select></label>
+          </div>
+          <label class="check"><input type="checkbox" id="capture"> 围环提子</label>
+          <label class="check"><input type="checkbox" id="enemy-territory"> 禁入对方正交密封区</label>
+          <label class="check"><input type="checkbox" id="superko"> 超级劫禁重复局面</label>
+          <label class="check"><input type="checkbox" id="ban-fill"> 禁止无增益填地</label>
+          <div class="actions"><button id="check-end">检查终局</button><button id="adjudicate">立即结算</button><button id="reopen">继续推演</button></div>
+        </section>
+        <section class="results">
+          <h2>推演结果</h2>
+          <p id="counts"></p>
+          <p id="message" role="status"></p>
+        </section>
+      </aside>
+    </div>
+  </main>
+  <dialog id="transfer">
+    <form method="dialog"><h2>分享局面</h2><p>复制局面代码发给我，或粘贴收到的代码后导入。</p>
+      <textarea id="payload" aria-label="局面代码" spellcheck="false"></textarea>
+      <p id="transfer-message" role="status"></p>
+      <div class="actions"><button type="button" id="copy">复制</button><button type="button" id="import">导入</button><button>关闭</button></div>
+    </form>
+  </dialog>
+  <script src="js/rules.js"></script>
+  <script src="js/rules-lab.js"></script>
+</body>
+</html>

@@ -263,7 +263,7 @@
     return (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now();
   }
 
-  var AI_CACHE_NAME = 'rings-ai-cache-v1';
+  var AI_CACHE_NAME = 'rings-ai-cache-v2';
   var cachedWasmBuf = null;
   var wasmLoadPromise = null;
   var modelBufCache = {};
@@ -284,8 +284,11 @@
         var m = absUrl.match(/\/(js\/rings-[^/?#]+\.onnx)/);
         if (m) {
           list.push('https://gcore.jsdelivr.net/gh/XH00018/weihuan@main/' + m[1]);
+          list.push('https://gh-proxy.com/https://raw.githubusercontent.com/XH00018/weihuan/main/' + m[1]);
         }
       } else if (kind === 'wasm') {
+        // 阿里云国内 npmmirror 镜像（国内免梯 1.5~10 MB/s，~4 秒下完！）
+        list.push('https://registry.npmmirror.com/onnxruntime-web/1.31.1/files/dist/ort-wasm-simd-threaded.jsep.wasm');
         list.push('https://unpkg.com/onnxruntime-web@1.31.1/dist/ort-wasm-simd-threaded.jsep.wasm');
       }
     }
@@ -293,39 +296,46 @@
     return { cacheKey: absUrl, urls: list };
   }
 
-  async function fetchOneWithProgress(url, onChunk, connectTimeoutMs) {
-    var ctrl = (typeof AbortController !== 'undefined' && connectTimeoutMs) ? new AbortController() : null;
-    var timer = ctrl ? setTimeout(function () { try { ctrl.abort(); } catch (_) {} }, connectTimeoutMs) : null;
+  async function fetchOneWithProgress(url, onChunk, stallTimeoutMs) {
+    var ctrl = (typeof AbortController !== 'undefined' && stallTimeoutMs) ? new AbortController() : null;
+    var timer = null;
+    var arm = function () {
+      if (!ctrl) return;
+      if (timer) clearTimeout(timer);
+      timer = setTimeout(function () { try { ctrl.abort(); } catch (_) {} }, stallTimeoutMs);
+    };
+    arm();
     var resp;
     try {
       resp = await fetch(url, { mode: 'cors', credentials: 'omit', signal: ctrl ? ctrl.signal : undefined });
+      if (!resp.ok) throw new Error('HTTP ' + resp.status);
+      var total = Number(resp.headers.get('content-length') || 0);
+      if (!resp.body || !resp.body.getReader) {
+        var ab = await resp.arrayBuffer();
+        if (onChunk) onChunk(ab.byteLength, ab.byteLength);
+        return new Uint8Array(ab);
+      }
+      var reader = resp.body.getReader();
+      var chunks = [];
+      var loaded = 0;
+      while (true) {
+        arm();
+        var step = await reader.read();
+        if (step.done) break;
+        chunks.push(step.value);
+        loaded += step.value.byteLength;
+        if (onChunk) onChunk(loaded, total);
+      }
+      var out = new Uint8Array(loaded);
+      var off = 0;
+      for (var i = 0; i < chunks.length; i++) {
+        out.set(chunks[i], off);
+        off += chunks[i].byteLength;
+      }
+      return out;
     } finally {
       if (timer) clearTimeout(timer);
     }
-    if (!resp.ok) throw new Error('HTTP ' + resp.status);
-    var total = Number(resp.headers.get('content-length') || 0);
-    if (!resp.body || !resp.body.getReader) {
-      var ab = await resp.arrayBuffer();
-      if (onChunk) onChunk(ab.byteLength, ab.byteLength);
-      return new Uint8Array(ab);
-    }
-    var reader = resp.body.getReader();
-    var chunks = [];
-    var loaded = 0;
-    while (true) {
-      var step = await reader.read();
-      if (step.done) break;
-      chunks.push(step.value);
-      loaded += step.value.byteLength;
-      if (onChunk) onChunk(loaded, total);
-    }
-    var out = new Uint8Array(loaded);
-    var off = 0;
-    for (var i = 0; i < chunks.length; i++) {
-      out.set(chunks[i], off);
-      off += chunks[i].byteLength;
-    }
-    return out;
   }
 
   async function fetchCachedBinary(urlStr, kind, expectedBytes, onProgress) {
@@ -394,7 +404,7 @@
       return Promise.resolve(b);
     }
     if (modelLoadPromises[modelUrl]) return modelLoadPromises[modelUrl];
-    modelLoadPromises[modelUrl] = fetchCachedBinary(modelUrl, 'onnx', 15065631, onProgress).then(function (u8) {
+    modelLoadPromises[modelUrl] = fetchCachedBinary(modelUrl, 'onnx', 7570000, onProgress).then(function (u8) {
       modelBufCache[modelUrl] = u8;
       return u8;
     }).catch(function (err) {
@@ -454,11 +464,11 @@
     // 在浏览器中并行拉取 WASM 引擎与 ONNX 权重（优先持久缓存 + 国内极速镜像），避免串行傻等
     var preparePromise;
     if (typeof opts.modelUrl === 'string' && typeof fetch === 'function' && opts.wasmPaths) {
-      var st = { wLoaded: 0, wTotal: 29520971, mLoaded: 0, mTotal: 15065631 };
+      var st = { wLoaded: 0, wTotal: 29520971, mLoaded: 0, mTotal: 7570000 };
       var emit = function () {
         if (!onProgress) return;
         var loaded = st.wLoaded + st.mLoaded;
-        var total = Math.max(loaded, (st.wTotal || 29520971) + (st.mTotal || 15065631));
+        var total = Math.max(loaded, (st.wTotal || 29520971) + (st.mTotal || 7570000));
         var pct = Math.min(99, Math.round((loaded / total) * 100));
         onProgress({
           stage: 'download',

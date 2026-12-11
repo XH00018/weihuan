@@ -263,6 +263,156 @@
     return (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now();
   }
 
+  var AI_CACHE_NAME = 'rings-ai-cache-v1';
+  var cachedWasmBuf = null;
+  var wasmLoadPromise = null;
+  var modelBufCache = {};
+  var modelLoadPromises = {};
+
+  function isLocalHost() {
+    if (typeof location === 'undefined') return true;
+    var h = location.hostname || '';
+    return h === 'localhost' || h === '127.0.0.1' || h === '' || location.protocol === 'file:';
+  }
+
+  function buildMirrorUrls(urlStr, kind) {
+    var absUrl = urlStr;
+    try { absUrl = new URL(urlStr, (typeof window !== 'undefined' ? window.location.href : undefined)).href; } catch (_) {}
+    var list = [];
+    if (!isLocalHost()) {
+      if (kind === 'onnx') {
+        var m = absUrl.match(/\/(js\/rings-[^/?#]+\.onnx)/);
+        if (m) {
+          list.push('https://gcore.jsdelivr.net/gh/XH00018/weihuan@main/' + m[1]);
+        }
+      } else if (kind === 'wasm') {
+        list.push('https://unpkg.com/onnxruntime-web@1.31.1/dist/ort-wasm-simd-threaded.jsep.wasm');
+      }
+    }
+    list.push(absUrl);
+    return { cacheKey: absUrl, urls: list };
+  }
+
+  async function fetchOneWithProgress(url, onChunk, connectTimeoutMs) {
+    var ctrl = (typeof AbortController !== 'undefined' && connectTimeoutMs) ? new AbortController() : null;
+    var timer = ctrl ? setTimeout(function () { try { ctrl.abort(); } catch (_) {} }, connectTimeoutMs) : null;
+    var resp;
+    try {
+      resp = await fetch(url, { mode: 'cors', credentials: 'omit', signal: ctrl ? ctrl.signal : undefined });
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+    if (!resp.ok) throw new Error('HTTP ' + resp.status);
+    var total = Number(resp.headers.get('content-length') || 0);
+    if (!resp.body || !resp.body.getReader) {
+      var ab = await resp.arrayBuffer();
+      if (onChunk) onChunk(ab.byteLength, ab.byteLength);
+      return new Uint8Array(ab);
+    }
+    var reader = resp.body.getReader();
+    var chunks = [];
+    var loaded = 0;
+    while (true) {
+      var step = await reader.read();
+      if (step.done) break;
+      chunks.push(step.value);
+      loaded += step.value.byteLength;
+      if (onChunk) onChunk(loaded, total);
+    }
+    var out = new Uint8Array(loaded);
+    var off = 0;
+    for (var i = 0; i < chunks.length; i++) {
+      out.set(chunks[i], off);
+      off += chunks[i].byteLength;
+    }
+    return out;
+  }
+
+  async function fetchCachedBinary(urlStr, kind, expectedBytes, onProgress) {
+    var spec = buildMirrorUrls(urlStr, kind);
+    // 1. 先查浏览器持久 Cache API（二次访问秒开）
+    if (typeof caches !== 'undefined' && caches.open) {
+      try {
+        var cache = await caches.open(AI_CACHE_NAME);
+        var hit = await cache.match(spec.cacheKey);
+        if (hit && hit.ok) {
+          var hitBuf = new Uint8Array(await hit.arrayBuffer());
+          if (hitBuf.byteLength > 100000) {
+            if (onProgress) onProgress(hitBuf.byteLength, hitBuf.byteLength);
+            return hitBuf;
+          }
+        }
+      } catch (_) {}
+    }
+
+    // 2. 按顺序尝试极速镜像（6秒连接超时防卡死） -> 同源兜底
+    var lastErr = null;
+    for (var i = 0; i < spec.urls.length; i++) {
+      var isFallback = (i === spec.urls.length - 1);
+      try {
+        var bytes = await fetchOneWithProgress(spec.urls[i], function (loaded, total) {
+          if (onProgress) onProgress(loaded, total || expectedBytes || 0);
+        }, isFallback ? 0 : 6000);
+        if (bytes.byteLength < 100000) throw new Error('文件不完整');
+        // 写入持久缓存供下次秒开
+        if (typeof caches !== 'undefined' && caches.open) {
+          try {
+            var c2 = await caches.open(AI_CACHE_NAME);
+            var ct = kind === 'wasm' ? 'application/wasm' : 'application/octet-stream';
+            await c2.put(spec.cacheKey, new Response(bytes, { headers: { 'Content-Type': ct } }));
+          } catch (_) {}
+        }
+        return bytes;
+      } catch (e) {
+        lastErr = e;
+      }
+    }
+    throw lastErr || new Error('下载失败: ' + urlStr);
+  }
+
+  function loadWasmBinary(wasmDirUrl, onProgress) {
+    if (cachedWasmBuf) {
+      if (onProgress) onProgress(cachedWasmBuf.byteLength, cachedWasmBuf.byteLength);
+      return Promise.resolve(cachedWasmBuf);
+    }
+    if (wasmLoadPromise) return wasmLoadPromise;
+    var wasmUrl = wasmDirUrl + 'ort-wasm-simd-threaded.jsep.wasm';
+    wasmLoadPromise = fetchCachedBinary(wasmUrl, 'wasm', 29520971, onProgress).then(function (u8) {
+      cachedWasmBuf = u8;
+      return u8;
+    }).catch(function (err) {
+      wasmLoadPromise = null;
+      throw err;
+    });
+    return wasmLoadPromise;
+  }
+
+  function loadModelBinary(modelUrl, onProgress) {
+    if (modelBufCache[modelUrl]) {
+      var b = modelBufCache[modelUrl];
+      if (onProgress) onProgress(b.byteLength, b.byteLength);
+      return Promise.resolve(b);
+    }
+    if (modelLoadPromises[modelUrl]) return modelLoadPromises[modelUrl];
+    modelLoadPromises[modelUrl] = fetchCachedBinary(modelUrl, 'onnx', 15065631, onProgress).then(function (u8) {
+      modelBufCache[modelUrl] = u8;
+      return u8;
+    }).catch(function (err) {
+      delete modelLoadPromises[modelUrl];
+      throw err;
+    });
+    return modelLoadPromises[modelUrl];
+  }
+
+  function preloadAssets(opts) {
+    opts = opts || {};
+    var modelUrl = opts.modelUrl || 'js/rings-4249.onnx';
+    var wasmPaths = opts.wasmPaths || (typeof window !== 'undefined' ? new URL('js/vendor/ort/', window.location.href).href : '');
+    var tasks = [loadModelBinary(modelUrl).catch(function () {})];
+    if (wasmPaths) tasks.push(loadWasmBinary(wasmPaths).catch(function () {}));
+    return Promise.all(tasks);
+  }
+
   /* opts:
    *   modelUrl   模型地址（http(s):// 或 file://；Node 也可以传 Uint8Array）
    *   ort        可选，显式传 onnxruntime-web（Node 测试用）
@@ -270,6 +420,7 @@
    *   threads    wasm 线程数（默认 min(8, 核数-2)；非 crossOriginIsolated 时强制 1）
    *   providers  ['webgpu','wasm']（默认） / ['wasm']
    *   logLevel   'error'（默认）
+   *   onProgress 可选，function({ pct, loadedMB, totalMB, stage })
    */
   function createNet(opts) {
     opts = opts || {};
@@ -289,6 +440,7 @@
     var t0 = now();
     var note = null;
     var gpuName = '';
+    var onProgress = typeof opts.onProgress === 'function' ? opts.onProgress : null;
 
     var adapterProbe = (providers[0] === 'webgpu' && typeof navigator !== 'undefined' && navigator.gpu && navigator.gpu.requestAdapter)
       ? navigator.gpu.requestAdapter({ powerPreference: 'high-performance' }).then(function (ad) {
@@ -299,22 +451,52 @@
         }).catch(function () { return ''; })
       : Promise.resolve('');
 
-    function make(list) {
-      return ort.InferenceSession.create(opts.modelUrl, {
+    // 在浏览器中并行拉取 WASM 引擎与 ONNX 权重（优先持久缓存 + 国内极速镜像），避免串行傻等
+    var preparePromise;
+    if (typeof opts.modelUrl === 'string' && typeof fetch === 'function' && opts.wasmPaths) {
+      var st = { wLoaded: 0, wTotal: 29520971, mLoaded: 0, mTotal: 15065631 };
+      var emit = function () {
+        if (!onProgress) return;
+        var loaded = st.wLoaded + st.mLoaded;
+        var total = Math.max(loaded, (st.wTotal || 29520971) + (st.mTotal || 15065631));
+        var pct = Math.min(99, Math.round((loaded / total) * 100));
+        onProgress({
+          stage: 'download',
+          pct: pct,
+          loadedMB: (loaded / 1048576).toFixed(1),
+          totalMB: (total / 1048576).toFixed(1)
+        });
+      };
+      emit();
+      preparePromise = Promise.all([
+        loadWasmBinary(opts.wasmPaths, function (l, t) { st.wLoaded = l; if (t) st.wTotal = t; emit(); }).catch(function () { return null; }),
+        loadModelBinary(opts.modelUrl, function (l, t) { st.mLoaded = l; if (t) st.mTotal = t; emit(); })
+      ]).then(function (pair) {
+        var wasmBytes = pair[0], modelBytes = pair[1];
+        if (wasmBytes && env.wasm) env.wasm.wasmBinary = wasmBytes.buffer.slice(wasmBytes.byteOffset, wasmBytes.byteOffset + wasmBytes.byteLength);
+        if (onProgress) onProgress({ stage: 'init', pct: 100 });
+        return modelBytes;
+      });
+    } else {
+      preparePromise = Promise.resolve(opts.modelUrl);
+    }
+
+    function make(modelInput, list) {
+      return ort.InferenceSession.create(modelInput, {
         executionProviders: list,
         graphOptimizationLevel: 'all'
       });
     }
 
-    var p;
-    if (providers[0] === 'webgpu') {
-      p = adapterProbe.then(function () { return make(providers); }).catch(function (err) {
-        note = 'WebGPU 初始化失败，改用 WASM：' + ((err && err.message) || err);
-        return make(['wasm']);
-      });
-    } else {
-      p = make(providers);
-    }
+    var p = preparePromise.then(function (modelInput) {
+      if (providers[0] === 'webgpu') {
+        return adapterProbe.then(function () { return make(modelInput, providers); }).catch(function (err) {
+          note = 'WebGPU 初始化失败，改用 WASM：' + ((err && err.message) || err);
+          return make(modelInput, ['wasm']);
+        });
+      }
+      return make(modelInput, providers);
+    });
 
     return p.then(function (sess) {
       var loadMs = now() - t0;
@@ -450,6 +632,7 @@
   return {
     encode: encode,
     createNet: createNet,
+    preloadAssets: preloadAssets,
     borderMask: borderMask,
     PLANES: 9
   };

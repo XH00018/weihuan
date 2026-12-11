@@ -74,6 +74,7 @@
   let review = 0;
   let undoRequest = null; // { direction: 'incoming'|'outgoing', sequence, fromSide }
   let drawRequest = null; // { direction: 'incoming'|'outgoing', fromSide }
+  let undoOffersLeft = { 1: 3, 2: 3 };
   let drawOffersLeft = { 1: 3, 2: 3 };
   let endMeta = null; // { reason: 'normal'|'resign'|'timeout'|'draw-agreed', winner: 'black'|'white'|'draw', loserSide? }
   let hoverIdx = -1;
@@ -96,9 +97,18 @@
   const isSpectator = () => !local && active && mySeat() === 0;
   const live = () => review === record.length - 1;
   const isPlayingLive = () => phase === 'playing' && !game.over;
+  const hasSideMove = side => side > 0 && record.some((item, idx) => idx > 0 && item.side === side);
   const canPlay = () => isPlayingLive() && !undoRequest && !drawRequest && live() && !specSandbox && (local || mySeat() === game.turn);
-  const canUndo = () => isPlayingLive() && !undoRequest && !drawRequest && live() && record.length > 1
-    && (local || (mySeat() > 0 && record.at(-1).side === mySeat()));
+  const undoRequesterSide = () => {
+    if (local) return record.length > 1 ? record.at(-1).side : 0;
+    return mySeat();
+  };
+  const canUndo = () => {
+    if (!isPlayingLive() || undoRequest || drawRequest || !live() || record.length <= 1) return false;
+    const side = undoRequesterSide();
+    if (!side || (undoOffersLeft[side] || 0) <= 0) return false;
+    return local ? true : hasSideMove(side);
+  };
   const status = msg => { byId('message').textContent = msg; };
 
   function shapeDef(s) { return MB.SHAPES[s] || MB.SHAPES.square; }
@@ -583,6 +593,7 @@
     review = 0;
     undoRequest = null;
     drawRequest = null;
+    undoOffersLeft = { 1: 3, 2: 3 };
     drawOffersLeft = { 1: 3, 2: 3 };
     endMeta = null;
     specSandbox = false;
@@ -714,14 +725,23 @@
     applyMove(res.next, point, res.captured, nextClock);
   }
 
-  function restorePrevious() {
+  function restorePrevious(targetSide) {
     if (record.length <= 1) return;
-    record.pop();
+    if (targetSide) {
+      let cut = -1;
+      for (let i = record.length - 1; i >= 1; i--) {
+        if (record[i].side === targetSide) { cut = i; break; }
+      }
+      if (cut < 1) return;
+      record.length = cut;
+    } else {
+      record.pop();
+    }
     review = record.length - 1;
-    game = record[review].state;
+    game = MB.cloneGame(record[review].state);
     sequence++;
     undoRequest = null;
-    status('已撤回上一手。');
+    status(targetSide ? `已同意${colorName(targetSide)}悔棋，撤回至其上一手落子前。` : '已同意悔棋，撤回上一手。');
     render();
   }
 
@@ -853,7 +873,13 @@
     byId('copy').disabled = !active || !roomCodeStr;
     code.readOnly = active;
     byId('pass').disabled = !canPlay();
-    byId('undo').disabled = !canUndo();
+    // 申请悔棋（每人每局最多 3 次，需对手同意）
+    const curSideForUndo = undoRequesterSide();
+    const leftUndo = curSideForUndo ? (undoOffersLeft[curSideForUndo] || 0) : 0;
+    const undoBtn = byId('undo');
+    undoBtn.textContent = `申请悔棋 (${leftUndo})`;
+    undoBtn.disabled = !canUndo();
+
     byId('resign').disabled = !(isPlayingLive() && (local || mySeat() > 0));
     byId('rematch').disabled = local ? !game.over : !(active && phase === 'finished');
 
@@ -885,10 +911,10 @@
     byId('review-label').textContent = `${review} / ${record.length - 1} 手 · ${desc}`;
 
     byId('match-note').textContent = local
-      ? '同屏双人 · 黑方首回合下一子，之后双方每回合下两子；每人每局有 3 次申请和棋机会。'
+      ? '同屏双人 · 黑方首回合下一子，之后双方每回合下两子；每人每局各有 3 次申请悔棋与 3 次申请和棋机会（均需对手同意）。'
       : active
       ? (mySeat() > 0
-        ? `你执${colorName(mySeat())} · 实战期间已锁死 AI 与推演；每人每局可申请 3 次和棋。`
+        ? `你执${colorName(mySeat())} · 实战期间已锁死 AI 与推演；每人每局可申请 3 次悔棋与 3 次和棋（需对手同意）。`
         : '你当前为观战者 · 可在下方随时开启「观战推演」或调用内置 AI 分析局面。')
       : '建房或粘贴房间码加入多人好友房。';
 
@@ -930,6 +956,7 @@
       seats: roomConfig.seats,
       moves: record.slice(1).map(x => x.point),
       clockState,
+      undoOffersLeft,
       drawOffersLeft,
       endMeta,
     });
@@ -980,6 +1007,7 @@
       roomConfig.configStamp = Date.now();
       round = data.round || 0;
       sequence = data.sequence || 0;
+      undoOffersLeft = data.undoOffersLeft || { 1: 3, 2: 3 };
       drawOffersLeft = data.drawOffersLeft || { 1: 3, 2: 3 };
       endMeta = data.endMeta || null;
       phase = data.phase || 'lobby';
@@ -1044,14 +1072,22 @@
       return;
     }
 
-    if (data.type === 'undo-request' && data.sequence === sequence && mySeat() > 0 && record.at(-1).side === MB.OTHER[mySeat()]) {
-      undoRequest = { direction: 'incoming', sequence, fromSide: MB.OTHER[mySeat()] };
-      status('对手申请撤回刚才那一手。');
+    if (data.type === 'undo-request' && data.sequence === sequence) {
+      const reqSide = data.side || (record.length > 1 ? record.at(-1).side : 0);
+      const reqSeat = roomConfig.seats[reqSide];
+      if (!reqSeat || reqSeat.peerId !== from || (undoOffersLeft[reqSide] || 0) <= 0 || !hasSideMove(reqSide)) return;
+      undoOffersLeft[reqSide] = Math.max(0, (undoOffersLeft[reqSide] || 0) - 1);
+      if (mySeat() === MB.OTHER[reqSide]) {
+        undoRequest = { direction: 'incoming', sequence, fromSide: reqSide };
+        status(`${colorName(reqSide)}申请悔棋（本局剩余 ${undoOffersLeft[reqSide]} 次机会），请决定是否同意。`);
+      } else {
+        status(`${colorName(reqSide)}提出了悔棋申请…`);
+      }
       render();
       return;
     }
     if (data.type === 'undo-answer' && data.sequence === sequence) {
-      if (data.accepted === true) restorePrevious();
+      if (data.accepted === true) restorePrevious(data.fromSide || (undoRequest && undoRequest.fromSide));
       else { undoRequest = null; status('悔棋未获同意，对局继续。'); render(); }
       return;
     }
@@ -1194,21 +1230,34 @@
 
   byId('pass').onclick = () => move(null);
   byId('undo').onclick = () => {
-    if (local && canUndo()) { restorePrevious(); return; }
     if (!canUndo()) return;
-    broadcast({ type: 'undo-request', round, sequence });
-    undoRequest = { direction: 'outgoing', sequence };
-    status('已发送悔棋申请。');
+    const side = undoRequesterSide();
+    if (!side || (undoOffersLeft[side] || 0) <= 0) return;
+    undoOffersLeft[side]--;
+    if (local) {
+      const opp = MB.OTHER[side];
+      if (window.confirm(`${colorName(side)}申请悔棋（本局剩余 ${undoOffersLeft[side]} 次机会）。${colorName(opp)}是否同意悔棋？`)) {
+        restorePrevious(side);
+      } else {
+        status(`${colorName(opp)}拒绝了悔棋申请，对局继续。`);
+        render();
+      }
+      return;
+    }
+    broadcast({ type: 'undo-request', round, sequence, side });
+    undoRequest = { direction: 'outgoing', sequence, fromSide: side };
+    status(`已向对手申请悔棋（本局剩余 ${undoOffersLeft[side]} 次机会）。`);
     render();
   };
   byId('accept-undo').onclick = () => {
     if (undoRequest?.direction !== 'incoming') return;
-    broadcast({ type: 'undo-answer', round, sequence: undoRequest.sequence, accepted: true });
-    restorePrevious();
+    const targetSide = undoRequest.fromSide;
+    broadcast({ type: 'undo-answer', round, sequence: undoRequest.sequence, fromSide: targetSide, accepted: true });
+    restorePrevious(targetSide);
   };
   byId('deny-undo').onclick = () => {
     if (undoRequest?.direction !== 'incoming') return;
-    broadcast({ type: 'undo-answer', round, sequence: undoRequest.sequence, accepted: false });
+    broadcast({ type: 'undo-answer', round, sequence: undoRequest.sequence, fromSide: undoRequest.fromSide, accepted: false });
     undoRequest = null; status('已拒绝对方悔棋，对局继续。'); render();
   };
 
@@ -1330,7 +1379,6 @@
     byId('members-panel').hidden = true;
     byId('chat-panel').hidden = true;
     byId('local-setup-panel').hidden = false;
-    byId('undo').textContent = '撤回上一手';
     roomConfig.clockId = 'none';
     syncLocalSetup();
 

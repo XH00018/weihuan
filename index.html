@@ -512,17 +512,20 @@
     }
     .coffee-btn:hover { background: rgba(229, 177, 104, 0.28); border-color: #f4d397; }
     .coffee-btn:active { transform: translateY(1px); }
-    .coffee-qr-box {
-      width: 232px; height: 232px; margin: 0 auto; padding: 10px;
-      border-radius: 14px; background: #ffffff;
-      box-shadow: 0 10px 28px rgba(0, 0, 0, 0.4);
-      display: flex; align-items: center; justify-content: center;
+    .coffee-link-btn {
+      display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+      padding: 11px 22px; border-radius: 12px; font-size: 14.5px; font-weight: 800;
+      text-decoration: none; cursor: pointer;
+      background: linear-gradient(180deg, #a78bfa, #7c5cff);
+      color: #ffffff; box-shadow: 0 10px 24px -8px rgba(139, 92, 246, 0.7);
+      transition: filter .15s, transform .08s;
     }
-    .coffee-qr-box img { width: 100%; height: 100%; object-fit: contain; display: block; border-radius: 6px; }
+    .coffee-link-btn:hover { filter: brightness(1.08); }
+    .coffee-link-btn:active { transform: translateY(1px); }
     .coffee-badge {
       display: inline-flex; align-items: center; gap: 6px; margin: 0 auto;
       padding: 4px 12px; border-radius: 999px; font-size: 12px; font-weight: 700;
-      background: rgba(7, 193, 96, 0.14); border: 1px solid rgba(7, 193, 96, 0.42); color: #67e6a3;
+      background: rgba(139, 92, 246, 0.16); border: 1px solid rgba(167, 139, 250, 0.45); color: #d8c8ff;
     }
     @media (max-width: 820px) { .ranked-tiles { grid-template-columns: 1fr; } .profile-kpis.four { grid-template-columns: repeat(2, 1fr); } }
   </style>
@@ -564,19 +567,17 @@
   </div>
 
   <div id="coffeeModal" class="profile-modal" hidden>
-    <div class="profile-card" style="max-width:400px;text-align:center">
+    <div class="profile-card" style="max-width:420px;text-align:center">
       <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;text-align:left">
         <div style="font-size:18px;font-weight:800;color:#f6e7cc">☕ 请作者喝杯咖啡</div>
         <button id="coffeeClose" class="small-btn" type="button">关闭</button>
       </div>
-      <div style="font-size:13px;color:var(--text-soft);line-height:1.65;text-align:left">
-        《围环》永久免费，所有功能与神经网络 AI 对弈无需付费即可完整体验。如果你喜欢这款游戏，欢迎自愿随意打赏，支持后续 AI 算力训练与持续更新！
+      <div style="font-size:13.5px;color:var(--text-soft);line-height:1.7;text-align:left">
+        《围环》承诺永久免费，所有功能与神经网络 AI 对弈无需付费即可完整游玩。如果你喜欢这款原创棋类，欢迎前往爱发电自愿支持作者，你的每一份鼓励都将用于租用 GPU 算力训练更强的新一代 AI！
       </div>
-      <div class="coffee-qr-box">
-        <img src="assets/wechat-coffee-qr.png" alt="微信赞赏二维码">
-      </div>
-      <div class="coffee-badge">微信扫一扫 · 金额完全自愿随意</div>
-      <div style="font-size:11.5px;color:var(--muted)">感谢你的每一份支持与鼓励！</div>
+      <div class="coffee-badge">爱发电官方赞助页 · 微信 / 支付宝 · 金额完全自愿</div>
+      <a class="coffee-link-btn" href="https://afdian.com/a/XH000" target="_blank" rel="noopener noreferrer">⚡ 前往爱发电支持作者（afdian.com/a/XH000）</a>
+      <div style="font-size:11.5px;color:var(--muted)">感谢你的支持与喜爱，祝你在棋盘上下出漂亮的闭环！</div>
     </div>
   </div>
 
@@ -729,13 +730,13 @@
   <iframe id="tutorial" title="新手教程" data-src="tutorial.html" hidden></iframe>
   <iframe id="lab" title="规则速查与实验器" data-src="规则实验器.html" hidden></iframe>
 
-  <script src="js/vendor/mqtt/mqtt.min.js"></script>
-  <script src="js/online-relay.js"></script>
-  <script src="js/rules.js"></script>
-  <script src="js/ai-tiers.js"></script>
-  <script src="js/accounts.js"></script>
-  <script src="js/friends.js"></script>
-  <script src="js/match-record.js"></script>
+  <script src="js/vendor/mqtt/mqtt.min.js?v=1796963918"></script>
+  <script src="js/online-relay.js?v=1796963918"></script>
+  <script src="js/rules.js?v=1796963918"></script>
+  <script src="js/ai-tiers.js?v=1796963918"></script>
+  <script src="js/accounts.js?v=1796963918"></script>
+  <script src="js/friends.js?v=1796963918"></script>
+  <script src="js/match-record.js?v=1796963918"></script>
   <script>
     const panels = [...document.querySelectorAll('#home, iframe')];
     const params = new URLSearchParams(location.search);
@@ -1232,6 +1233,40 @@
     if (params.has('room')) show('guest');
     else if (params.has('position')) show('replay');
     else refreshDashboard();
+
+    // 静默后台预热 AI 引擎与当前最高难度权重到浏览器持久缓存，避免首次进人机/天梯等待过久
+    setTimeout(() => {
+      if (location.hostname === '127.0.0.1' || location.hostname === 'localhost') return;
+      if (typeof caches === 'undefined' || !caches.open) return;
+      const warmList = [
+        { key: new URL('js/vendor/ort/ort-wasm-simd-threaded.jsep.wasm', location.href).href,
+          mirrors: ['https://unpkg.com/onnxruntime-web@1.31.1/dist/ort-wasm-simd-threaded.jsep.wasm'],
+          ct: 'application/wasm' },
+        { key: new URL(Tiers ? Tiers.highest().modelUrl : 'js/rings-4249.onnx', location.href).href,
+          mirrors: ['https://gcore.jsdelivr.net/gh/XH00018/weihuan@main/' + (Tiers ? Tiers.highest().modelUrl : 'js/rings-4249.onnx')],
+          ct: 'application/octet-stream' },
+      ];
+      caches.open('rings-ai-cache-v1').then(cache => {
+        warmList.forEach(async item => {
+          try {
+            const hit = await cache.match(item.key);
+            if (hit && hit.ok) return;
+            for (const u of [...item.mirrors, item.key]) {
+              try {
+                const r = await fetch(u, { mode: 'cors', credentials: 'omit' });
+                if (r.ok) {
+                  const buf = await r.arrayBuffer();
+                  if (buf.byteLength > 100000) {
+                    await cache.put(item.key, new Response(buf, { headers: { 'Content-Type': item.ct } }));
+                    break;
+                  }
+                }
+              } catch (_) {}
+            }
+          } catch (_) {}
+        });
+      }).catch(() => {});
+    }, 1200);
   </script>
 </body>
 </html>

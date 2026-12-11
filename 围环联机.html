@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>围环 · 多人好友房</title>
-  <link rel="stylesheet" href="css/rules-lab.css">
+  <link rel="stylesheet" href="css/rules-lab.css?v=1796963918">
   <style>
     main { max-width: 1180px }
     .workspace { grid-template-columns: minmax(0, 1fr) minmax(275px, 345px) }
@@ -292,18 +292,18 @@
           </div>
         </section>
 
-        <!-- 对局操作（含申请和棋 3 次限制） -->
+        <!-- 对局操作（含申请悔棋 3 次 + 申请和棋 3 次限制） -->
         <section>
           <h2>对局操作</h2>
           <div class="actions">
-            <button id="undo" disabled>申请悔棋</button>
+            <button id="undo" disabled>申请悔棋 (3)</button>
             <button id="draw-offer" disabled>申请和棋 (3)</button>
             <button id="resign" disabled>认输</button>
             <button id="rematch" disabled>再来一局</button>
             <button id="export" disabled>导出棋谱</button>
           </div>
           <div id="undo-response" class="actions" hidden style="margin-top:8px">
-            <button id="accept-undo">同意悔棋</button><button id="deny-undo">拒绝悔棋</button>
+            <button id="accept-undo" style="border-color:#58ce98;color:#82e3b6">同意悔棋</button><button id="deny-undo">拒绝悔棋</button>
           </div>
           <div id="draw-response" class="actions" hidden style="margin-top:8px">
             <button id="accept-draw" style="border-color:#58ce98;color:#82e3b6">同意和棋</button>
@@ -346,18 +346,18 @@
     </form>
   </dialog>
 
-  <script src="js/vendor/ort/ort.min.js"></script>
-  <script src="js/rules.js"></script>
-  <script src="js/ai-tiers.js"></script>
-  <script src="js/multi-board.js"></script>
-  <script src="js/clock.js"></script>
-  <script src="js/accounts.js"></script>
-  <script src="js/match-record.js"></script>
-  <script src="js/sound.js"></script>
-  <script src="js/nn.js"></script>
-  <script src="js/mcts.js"></script>
-  <script src="js/vendor/mqtt/mqtt.min.js"></script>
-  <script src="js/online-relay.js"></script>
-  <script src="js/online.js"></script>
+  <script src="js/vendor/ort/ort.min.js?v=1796963918"></script>
+  <script src="js/rules.js?v=1796963918"></script>
+  <script src="js/ai-tiers.js?v=1796963918"></script>
+  <script src="js/multi-board.js?v=1796963918"></script>
+  <script src="js/clock.js?v=1796963918"></script>
+  <script src="js/accounts.js?v=1796963918"></script>
+  <script src="js/match-record.js?v=1796963918"></script>
+  <script src="js/sound.js?v=1796963918"></script>
+  <script src="js/nn.js?v=1796963918"></script>
+  <script src="js/mcts.js?v=1796963918"></script>
+  <script src="js/vendor/mqtt/mqtt.min.js?v=1796963918"></script>
+  <script src="js/online-relay.js?v=1796963918"></script>
+  <script src="js/online.js?v=1796963918"></script>
 </body>
 </html>

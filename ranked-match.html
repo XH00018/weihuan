@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>围环 · 天梯真人匹配</title>
-  <link rel="stylesheet" href="css/rules-lab.css">
+  <link rel="stylesheet" href="css/rules-lab.css?v=1796963918">
   <style>
     main { max-width: 1180px }
     .workspace { grid-template-columns: minmax(0, 1fr) minmax(280px, 360px) }
@@ -128,7 +128,7 @@
               <strong>开局偏好匹配规则：</strong><br>
               · <b>有偏好玩家（角式 / 边式）</b>：优先匹配<b>相同偏好</b>的玩家；若暂无，则匹配<b>无偏好</b>玩家（按你的偏好开局）；若仍无，则匹配<b>偏好冲突</b>的玩家，按 <b>50% 概率</b>随机决定角式或边式。<br>
               · <b>无偏好玩家</b>：优先匹配<b>有偏好</b>的玩家（按对方偏好开局）；若暂无，则匹配<b>无偏好</b>玩家，按 <b>50% 概率</b>随机决定角式或边式。<br>
-              · <b>固定赛制</b>：方形 18×18 · 双方 <b>15分钟+30秒×3</b>（超时 3 次判负）· 禁悔棋与 AI · 每人 3 次申请和棋。
+              · <b>固定赛制</b>：方形 18×18 · 双方 <b>15分钟+30秒×3</b>（超时 3 次判负）· 禁 AI 与推演 · 每人 3 次申请悔棋与 3 次申请和棋。
             </div>
 
             <div class="elo-result" id="eloResultBox" hidden></div>
@@ -155,15 +155,20 @@
         <section>
           <h2 style="margin:0 0 8px">天梯对局操作</h2>
           <div class="actions">
+            <button id="undo-offer" disabled>申请悔棋 (3)</button>
             <button id="draw-offer" disabled>申请和棋 (3)</button>
             <button id="resign" disabled>认输</button>
             <button id="btnNextQueue" disabled>返回匹配</button>
+          </div>
+          <div id="undo-response" class="actions" hidden style="margin-top:8px">
+            <button id="accept-undo" style="border-color:#58ce98;color:#82e3b6">同意悔棋</button>
+            <button id="deny-undo">拒绝悔棋</button>
           </div>
           <div id="draw-response" class="actions" hidden style="margin-top:8px">
             <button id="accept-draw" style="border-color:#58ce98;color:#82e3b6">同意和棋</button>
             <button id="deny-draw">拒绝继续</button>
           </div>
-          <p id="match-note" style="margin-top:8px;font-size:13px;color:var(--muted)">天梯对局期间不可悔棋，且已锁定 AI 对弈与 AI 分析功能。</p>
+          <p id="match-note" style="margin-top:8px;font-size:13px;color:var(--muted)">每人每局各有 3 次申请悔棋与 3 次申请和棋机会（均需对手同意）；对局期间已锁定 AI 对弈与 AI 分析功能。</p>
         </section>
 
         <section>
@@ -174,14 +179,14 @@
     </div>
   </main>
 
-  <script src="js/rules.js"></script>
-  <script src="js/multi-board.js"></script>
-  <script src="js/clock.js"></script>
-  <script src="js/accounts.js"></script>
-  <script src="js/match-record.js"></script>
-  <script src="js/sound.js"></script>
-  <script src="js/vendor/mqtt/mqtt.min.js"></script>
-  <script src="js/online-relay.js"></script>
+  <script src="js/rules.js?v=1796963918"></script>
+  <script src="js/multi-board.js?v=1796963918"></script>
+  <script src="js/clock.js?v=1796963918"></script>
+  <script src="js/accounts.js?v=1796963918"></script>
+  <script src="js/match-record.js?v=1796963918"></script>
+  <script src="js/sound.js?v=1796963918"></script>
+  <script src="js/vendor/mqtt/mqtt.min.js?v=1796963918"></script>
+  <script src="js/online-relay.js?v=1796963918"></script>
   <script>
   (function () {
     'use strict';
@@ -211,6 +216,9 @@
     let clockState = Clock.createState('15m30s');
     let sequence = 0, lastPoint = null, hoverIdx = -1, boardMetric = null;
     let moveHistory = [];
+    let moveSides = [];
+    let undoOffersLeft = { 1: 3, 2: 3 };
+    let undoRequest = null; // { direction: 'incoming'|'outgoing', sequence, fromSide }
     let drawOffersLeft = { 1: 3, 2: 3 };
     let drawRequest = null; // { direction: 'incoming'|'outgoing' }
     let endMeta = null;
@@ -432,6 +440,9 @@
       sequence = 0;
       lastPoint = null;
       moveHistory = [];
+      moveSides = [];
+      undoOffersLeft = { 1: 3, 2: 3 };
+      undoRequest = null;
       drawOffersLeft = { 1: 3, 2: 3 };
       drawRequest = null;
       endMeta = null;
@@ -501,6 +512,20 @@
           cap = r.captured.length;
         }
         applyMatchMove(next, data.point, cap, data.clockState);
+      } else if (data.type === 'undo-offer' && data.sequence === sequence && data.side === MB.OTHER[mySide]) {
+        if (undoOffersLeft[data.side] <= 0 || !moveSides.includes(data.side)) return;
+        undoOffersLeft[data.side] = Math.max(0, undoOffersLeft[data.side] - 1);
+        undoRequest = { direction: 'incoming', sequence, fromSide: data.side };
+        $('matchLog').textContent = `对手向你申请悔棋（对手本局剩余 ${undoOffersLeft[data.side]} 次机会），请决定是否同意。`;
+        render();
+      } else if (data.type === 'undo-answer' && data.sequence === sequence) {
+        if (data.accepted === true) {
+          rollbackBeforeSide(data.fromSide || (undoRequest && undoRequest.fromSide));
+        } else {
+          undoRequest = null;
+          $('matchLog').textContent = '对手拒绝了悔棋申请，对局继续。';
+          render();
+        }
       } else if (data.type === 'draw-offer' && data.side === MB.OTHER[mySide]) {
         drawOffersLeft[data.side] = Math.max(0, drawOffersLeft[data.side] - 1);
         drawRequest = { direction: 'incoming' };
@@ -516,14 +541,42 @@
       }
     }
 
+    function rollbackBeforeSide(targetSide) {
+      if (!targetSide) return;
+      let cut = -1;
+      for (let i = moveSides.length - 1; i >= 0; i--) {
+        if (moveSides[i] === targetSide) { cut = i; break; }
+      }
+      if (cut < 0) { undoRequest = null; render(); return; }
+      const keptMoves = moveHistory.slice(0, cut);
+      const keptSides = moveSides.slice(0, cut);
+      const g = MB.createGame('square', opening);
+      for (const pt of keptMoves) {
+        if (pt === null) MB.pass(g);
+        else MB.play(g, pt);
+      }
+      game = g;
+      moveHistory = keptMoves;
+      moveSides = keptSides;
+      lastPoint = keptMoves.length ? keptMoves[keptMoves.length - 1] : null;
+      sequence++;
+      undoRequest = null;
+      lastTickAt = Date.now();
+      $('matchLog').textContent = `双方已同意悔棋，已撤回至${colorName(targetSide)}上一次落子前。`;
+      render();
+    }
+
     function applyMatchMove(next, pt, cap, syncedClock) {
-      Clock.onMoveDone(clockState, game.turn);
+      const mover = game.turn;
+      Clock.onMoveDone(clockState, mover);
       if (syncedClock) clockState = Clock.cloneState(syncedClock);
       lastTickAt = Date.now();
       game = next;
       lastPoint = pt;
       moveHistory.push(pt);
+      moveSides.push(mover);
       sequence++;
+      undoRequest = null;
       drawRequest = null;
       if (window.RingsSound && pt !== null) {
         if (cap > 0 && window.RingsSound.playCapture) window.RingsSound.playCapture();
@@ -537,7 +590,7 @@
     }
 
     function playMove(pt) {
-      if (state !== 'playing' || game.over || game.turn !== mySide || drawRequest) return;
+      if (state !== 'playing' || game.over || game.turn !== mySide || drawRequest || undoRequest) return;
       const next = MB.cloneGame(game);
       let cap = 0;
       if (pt === null) MB.pass(next);
@@ -634,8 +687,27 @@
     }
 
     $('pass').onclick = () => playMove(null);
+    $('undo-offer').onclick = () => {
+      if (state !== 'playing' || !mySide || undoOffersLeft[mySide] <= 0 || undoRequest || drawRequest || !moveSides.includes(mySide)) return;
+      undoOffersLeft[mySide]--;
+      undoRequest = { direction: 'outgoing', sequence, fromSide: mySide };
+      sendMatch({ type: 'undo-offer', sequence, side: mySide });
+      $('matchLog').textContent = `已向对手申请悔棋（本局剩余 ${undoOffersLeft[mySide]} 次机会）。`;
+      render();
+    };
+    $('accept-undo').onclick = () => {
+      if (undoRequest?.direction !== 'incoming') return;
+      const targetSide = undoRequest.fromSide;
+      sendMatch({ type: 'undo-answer', sequence: undoRequest.sequence, fromSide: targetSide, accepted: true });
+      rollbackBeforeSide(targetSide);
+    };
+    $('deny-undo').onclick = () => {
+      if (undoRequest?.direction !== 'incoming') return;
+      sendMatch({ type: 'undo-answer', sequence: undoRequest.sequence, fromSide: undoRequest.fromSide, accepted: false });
+      undoRequest = null; $('matchLog').textContent = '已拒绝悔棋申请，对局继续。'; render();
+    };
     $('draw-offer').onclick = () => {
-      if (state !== 'playing' || drawOffersLeft[mySide] <= 0 || drawRequest) return;
+      if (state !== 'playing' || drawOffersLeft[mySide] <= 0 || drawRequest || undoRequest) return;
       drawOffersLeft[mySide]--;
       drawRequest = { direction: 'outgoing' };
       sendMatch({ type: 'draw-offer', side: mySide });
@@ -769,14 +841,19 @@
       $('turn-summary').textContent = t;
       $('turn-summary').classList.toggle('turn-live', state === 'playing' && game.turn === mySide);
 
+      const leftU = mySide ? (undoOffersLeft[mySide] || 0) : 3;
+      $('undo-offer').textContent = `申请悔棋 (${leftU})`;
+      $('undo-offer').disabled = state !== 'playing' || leftU <= 0 || Boolean(undoRequest) || Boolean(drawRequest) || !moveSides.includes(mySide);
+      $('undo-response').hidden = undoRequest?.direction !== 'incoming';
+
       const leftD = mySide ? (drawOffersLeft[mySide] || 0) : 3;
       $('draw-offer').textContent = `申请和棋 (${leftD})`;
-      $('draw-offer').disabled = state !== 'playing' || leftD <= 0 || Boolean(drawRequest);
+      $('draw-offer').disabled = state !== 'playing' || leftD <= 0 || Boolean(drawRequest) || Boolean(undoRequest);
       $('draw-response').hidden = drawRequest?.direction !== 'incoming';
-      $('pass').disabled = !(state === 'playing' && game.turn === mySide && !drawRequest);
+      $('pass').disabled = !(state === 'playing' && game.turn === mySide && !drawRequest && !undoRequest);
       $('resign').disabled = state !== 'playing';
       $('btnNextQueue').disabled = state !== 'finished';
-      canvas.classList.toggle('readonly', !(state === 'playing' && game.turn === mySide));
+      canvas.classList.toggle('readonly', !(state === 'playing' && game.turn === mySide && !drawRequest && !undoRequest));
 
       renderClocks();
       drawBoard();

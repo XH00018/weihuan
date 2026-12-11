@@ -604,7 +604,10 @@
     if (S.paused && (S.thinking || S.pondering)) {
       $('thinking').textContent = $('thinkingTag').textContent = '思考已暂停';
     }
-    if ($('btnUndo')) $('btnUndo').disabled = rankedAI || selfplay || !S.started || !hasHumanHistory();
+    if ($('btnUndo')) {
+      $('btnUndo').classList.toggle('hidden', rankedAI || selfplay);
+      $('btnUndo').disabled = rankedAI || selfplay || !S.started || !hasHumanHistory();
+    }
     $('btnPass').disabled = !S.started || g.over || S.thinking || g.turn !== S.human;
     if ($('btnResign')) $('btnResign').disabled = selfplay || !S.started || g.over || (!rankedAI && !S.history.length);
     if ($('aiResignToggle')) $('aiResignToggle').checked = S.aiAutoResign;
@@ -781,7 +784,7 @@
       setNNStatus('神经网络脚本未加载', 'bad');
       return Promise.reject(new Error('nn.js / mcts.js 未加载'));
     }
-    setNNStatus('加载神经网络…');
+    setNNStatus('准备加载神经网络…');
     NNSTATE.loading = NN.createNet({
       modelUrl: resolveTierUrl(name),
       // 必须是绝对 URL：ORT 会用 dynamic import 加载 .mjs，
@@ -789,12 +792,25 @@
       wasmPaths: new URL('js/vendor/ort/', window.location.href).href,
       threads: Math.max(1, Math.min(4, (typeof navigator !== 'undefined' && navigator.hardwareConcurrency) || 4)),
       providers: ['webgpu', 'wasm'],
-      logLevel: 'error'
+      logLevel: 'error',
+      onProgress: function (p) {
+        if (!p) return;
+        var msg = p.stage === 'init'
+          ? '初始化 AI 引擎（编译 GPU 着色器）…'
+          : ('下载 AI 模型 ' + p.pct + '% (' + p.loadedMB + '/' + p.totalMB + ' MB)…');
+        setNNStatus(msg);
+        if (S.thinking && $('thinking')) {
+          $('thinking').textContent = p.stage === 'init'
+            ? '首次初始化 AI 引擎…'
+            : ('首次下载 AI 模型 ' + p.pct + '%（加载完自动永久缓存，下次秒开）…');
+        }
+      }
     }).then(function (m) {
       NNSTATE.model = m;
       NNSTATE.loading = null;
       var gpuTag = m.backend === 'webgpu' && m.gpuName ? ('webgpu·' + m.gpuName.replace(/NVIDIA GeForce /i, '').replace(/ Laptop GPU/i, '').slice(0, 18)) : m.backend;
       setNNStatus('就绪 · ' + gpuTag + ' · ' + Math.round(m.loadMs) + 'ms', 'good');
+      if (S.thinking && $('thinking')) $('thinking').textContent = '神经网络思考中…';
       return m;
     }).catch(function (err) {
       NNSTATE.loading = null;
@@ -814,6 +830,7 @@
     var searchId = ++S.searchId;
     var position = R.cloneGame(S.g);
     var name = selfplay ? $(S.g.turn === BLACK ? 'arenaBlack' : 'arenaWhite').value : $('humanModel').value;
+    if (Tiers) name = Tiers.resolveId(name);
     var loading = ensureNN(name);
     var NNSTATE = networks.get(name);
     // Wait for the prior search to yield before reusing its tree.
@@ -973,7 +990,7 @@
   }
 
   function undoMove() {
-    if (selfplay || !S.started || !S.g || !hasHumanHistory()) return;
+    if (rankedAI || selfplay || !S.started || !S.g || !hasHumanHistory()) return;
     var prefix = S.human === BLACK ? 'B:' : 'W:';
     var cut = -1;
     for (var i = S.history.length - 1; i >= 0; i--) {
@@ -1000,7 +1017,7 @@
     S.g = g;
     S.history = kept;
     setBanner('');
-    $('moveStatus').textContent = '已返回上一手';
+    $('moveStatus').textContent = '已悔棋（休闲模式不限次数）';
     updateHistPreview();
     persistMatch();
     updatePanel();
@@ -1504,6 +1521,7 @@
   }
   if (rankedAI) {
     syncRankedStartUI();
+    ensureNN().catch(function () {});
     window.addEventListener('storage', syncRankedStartUI);
     window.addEventListener('rings-account-changed', syncRankedStartUI);
   }

@@ -3,6 +3,7 @@
   const R = window.RingsRules;
   const pending = new Map();
   const LIBRARY_KEY = 'rings.matches.v1';
+  const USE_LOCAL_API = location.hostname === '127.0.0.1' || location.hostname === 'localhost';
 
   function replay(game, moves) {
     if (!Array.isArray(moves) || moves.length > 6000) throw Error('棋谱长度无效。');
@@ -24,16 +25,19 @@
   }
 
   async function load(mode) {
-    try {
-      const response = await fetch('/api/local-save/' + mode, { cache: 'no-store' });
-      if (response.ok) return response.json();
-    } catch {}
+    if (USE_LOCAL_API) {
+      try {
+        const response = await fetch('/api/local-save/' + mode, { cache: 'no-store' });
+        if (response.ok) return response.json();
+      } catch {}
+    }
     try { return JSON.parse(localStorage.getItem('rings.record.' + mode)); } catch { return null; }
   }
 
   function save(mode, data) {
     const body = JSON.stringify(data);
     try { localStorage.setItem('rings.record.' + mode, body); } catch {}
+    if (!USE_LOCAL_API) return Promise.resolve();
     const next = (pending.get(mode) || Promise.resolve()).catch(() => {}).then(() => fetch('/api/local-save/' + mode, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -58,13 +62,15 @@
   }
 
   async function listMatches() {
-    try {
-      const res = await fetch('/api/matches', { cache: 'no-store' });
-      if (res.ok) {
-        const rows = await res.json();
-        if (Array.isArray(rows)) return rows;
-      }
-    } catch {}
+    if (USE_LOCAL_API) {
+      try {
+        const res = await fetch('/api/matches', { cache: 'no-store' });
+        if (res.ok) {
+          const rows = await res.json();
+          if (Array.isArray(rows)) return rows;
+        }
+      } catch {}
+    }
     return readLocalLibrary();
   }
 
@@ -73,17 +79,19 @@
       id: 'm_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
       savedAt: new Date().toISOString()
     }, entry);
-    try {
-      const res = await fetch('/api/matches', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(item)
-      });
-      if (res.ok) {
-        const saved = await res.json();
-        return saved && saved.id ? saved : item;
-      }
-    } catch {}
+    if (USE_LOCAL_API) {
+      try {
+        const res = await fetch('/api/matches', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(item)
+        });
+        if (res.ok) {
+          const saved = await res.json();
+          return saved && saved.id ? saved : item;
+        }
+      } catch {}
+    }
     const list = readLocalLibrary().filter(x => x.id !== item.id);
     list.unshift(item);
     writeLocalLibrary(list);
@@ -91,18 +99,22 @@
   }
 
   async function loadMatch(id) {
-    try {
-      const res = await fetch('/api/matches/' + encodeURIComponent(id), { cache: 'no-store' });
-      if (res.ok) return res.json();
-    } catch {}
+    if (USE_LOCAL_API) {
+      try {
+        const res = await fetch('/api/matches/' + encodeURIComponent(id), { cache: 'no-store' });
+        if (res.ok) return res.json();
+      } catch {}
+    }
     return readLocalLibrary().find(x => x.id === id) || null;
   }
 
   async function deleteMatch(id) {
-    try {
-      const res = await fetch('/api/matches/' + encodeURIComponent(id), { method: 'DELETE' });
-      if (res.ok) return true;
-    } catch {}
+    if (USE_LOCAL_API) {
+      try {
+        const res = await fetch('/api/matches/' + encodeURIComponent(id), { method: 'DELETE' });
+        if (res.ok) return true;
+      } catch {}
+    }
     const list = readLocalLibrary().filter(x => x.id !== id);
     writeLocalLibrary(list);
     return true;

@@ -501,36 +501,69 @@
     };
   };
 
+  Search.prototype._edgeWinrate = function (edge, rootTurn) {
+    var ch = edge && edge.child;
+    if (!ch || !ch.N) return 0;
+    if (ch.wdlVisits > 0) {
+      var swapped = ch.st && this.root && this.root.st && ch.st.turn !== rootTurn;
+      var w = (swapped ? ch.loss : ch.win) / ch.wdlVisits;
+      var l = (swapped ? ch.win : ch.loss) / ch.wdlVisits;
+      return w + 0.5 * Math.max(0, 1 - w - l);
+    }
+    var q = this._q(ch, rootTurn);
+    return Math.max(0, Math.min(1, (q + 1) * 0.5));
+  };
+
   Search.prototype.bestMove = function (opts) {
     opts = opts || {};
     var ch = this.root && this.root.children;
     if (!ch || !ch.length) return -1;
     var temp = opts.temperature != null ? opts.temperature : 0.05;
+    var maxWinDrop = opts.maxWinDrop != null ? opts.maxWinDrop : 1.0;
+    var minVisitRatio = opts.minVisitRatio != null ? opts.minVisitRatio : 0.0;
+    var rootTurn = this.root && this.root.st ? this.root.st.turn : BLACK;
     var total = 0, k;
-    for (k = 0; k < ch.length; k++) total += ch[k].child.N;
-    if (total === 0 || temp <= 0.05) {
-      var best = null, bestN = -1, bestP = -1;
-      for (k = 0; k < ch.length; k++) {
-        var e = ch[k], n = e.child.N;
-        if (n > bestN || (n === bestN && e.prior > bestP)) {
-          if (!this._ensureState(this.root, e)) continue;
-          best = e; bestN = n; bestP = e.prior;
-        }
-      }
-      return best ? best.move : -1;
-    }
-    var ws = new Float64Array(ch.length), sum = 0;
+    var best = null, bestN = -1, bestP = -1;
     for (k = 0; k < ch.length; k++) {
-      var w = Math.pow(ch[k].child.N + 1e-6, 1 / temp);
+      var e0 = ch[k], n0 = e0.child.N;
+      total += n0;
+      if (n0 > bestN || (n0 === bestN && e0.prior > bestP)) {
+        if (!this._ensureState(this.root, e0)) continue;
+        best = e0; bestN = n0; bestP = e0.prior;
+      }
+    }
+    if (!best) return -1;
+    if (total === 0 || temp <= 0.05 || bestN <= 1) {
+      return best.move;
+    }
+    var bestWr = this._edgeWinrate(best, rootTurn);
+    var minVisits = Math.max(1, Math.ceil(bestN * minVisitRatio));
+    var pool = [];
+    for (k = 0; k < ch.length; k++) {
+      var e = ch[k];
+      if (e.child.N < minVisits) continue;
+      if (e !== best) {
+        if (!this._ensureState(this.root, e)) continue;
+        if (bestWr - this._edgeWinrate(e, rootTurn) > maxWinDrop) continue;
+      }
+      pool.push(e);
+    }
+    if (pool.length <= 1) return best.move;
+    var ws = new Float64Array(pool.length), sum = 0;
+    var invT = 1 / temp;
+    for (k = 0; k < pool.length; k++) {
+      // 相对 bestN 归一化，避免大搜索数下 Math.pow 溢出
+      var w = Math.pow(pool[k].child.N / bestN, invT);
+      if (!isFinite(w) || w < 0) w = 0;
       ws[k] = w; sum += w;
     }
-    if (!(sum > 0)) return this.bestMove({ temperature: 0 });
+    if (!(sum > 0)) return best.move;
     var r = Math.random() * sum, acc = 0;
-    for (k = 0; k < ch.length; k++) {
+    for (k = 0; k < pool.length; k++) {
       acc += ws[k];
-      if (acc >= r) return ch[k].move;
+      if (acc >= r) return pool[k].move;
     }
-    return ch[ch.length - 1].move;
+    return pool[pool.length - 1].move;
   };
 
   /* 当前搜索树占用（调试/监控用） */

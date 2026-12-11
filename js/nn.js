@@ -450,6 +450,7 @@
     var t0 = now();
     var note = null;
     var gpuName = '';
+    var isFallbackGpu = false;
     var onProgress = typeof opts.onProgress === 'function' ? opts.onProgress : null;
 
     var adapterProbe = (providers[0] === 'webgpu' && typeof navigator !== 'undefined' && navigator.gpu && navigator.gpu.requestAdapter)
@@ -457,6 +458,7 @@
           if (!ad) return '';
           var info = ad.info || {};
           gpuName = (info.description || info.device || info.vendor || '').trim();
+          isFallbackGpu = Boolean(ad.isFallbackAdapter) || /microsoft basic render|warp|swiftshader|llvmpipe|software/i.test(gpuName);
           return gpuName;
         }).catch(function () { return ''; })
       : Promise.resolve('');
@@ -647,6 +649,7 @@
         session: sess,
         backend: backend,
         gpuName: gpuName,
+        isFallbackGpu: isFallbackGpu,
         note: note,
         loadMs: loadMs,
         evalCount: function () { return evals; },

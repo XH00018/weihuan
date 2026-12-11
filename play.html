@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>围环 · 拓扑包围围棋</title>
-<link rel="stylesheet" href="css/style.css?v=1796981832">
+<link rel="stylesheet" href="css/style.css?v=1796986161">
 </head>
 <body>
 <div id="app">
@@ -90,6 +90,11 @@
         <div class="card-head">
           <span class="card-title">AI 引擎</span>
           <span class="nn-status" id="nnStatus" role="status">待机</span>
+        </div>
+
+        <div id="nnPerfWarn" class="hidden" style="margin:6px 0 10px;padding:8px 10px;border-radius:8px;background:rgba(245,158,11,.12);border:1px solid rgba(245,158,11,.38);color:#fde68a;font-size:12px;line-height:1.55;position:relative;padding-right:26px">
+          <span id="nnPerfWarnText"></span>
+          <button id="btnDismissPerfWarn" type="button" title="关闭提示" style="position:absolute;top:4px;right:6px;background:none;border:none;color:#fde68a;font-size:15px;cursor:pointer;padding:0 4px;line-height:1">×</button>
         </div>
 
         <div class="field row human-option">
@@ -345,16 +350,16 @@
   </div>
 </div>
 
-<script src="js/vendor/ort/ort.min.js?v=1796981832"></script>
-<script src="js/rules.js?v=1796981832"></script>
-<script src="js/ai-tiers.js?v=1796981832"></script>
-<script src="js/clock.js?v=1796981832"></script>
-<script src="js/accounts.js?v=1796981832"></script>
-<script src="js/sound.js?v=1796981832"></script>
-<script src="js/match-record.js?v=1796981832"></script>
-<script src="js/ai.js?v=1796981832"></script>
-<script src="js/nn.js?v=1796981832"></script>
-<script src="js/mcts.js?v=1796981832"></script>
-<script src="js/ui.js?v=1796981832"></script>
+<script src="js/vendor/ort/ort.min.js?v=1796986161"></script>
+<script src="js/rules.js?v=1796986161"></script>
+<script src="js/ai-tiers.js?v=1796986161"></script>
+<script src="js/clock.js?v=1796986161"></script>
+<script src="js/accounts.js?v=1796986161"></script>
+<script src="js/sound.js?v=1796986161"></script>
+<script src="js/match-record.js?v=1796986161"></script>
+<script src="js/ai.js?v=1796986161"></script>
+<script src="js/nn.js?v=1796986161"></script>
+<script src="js/mcts.js?v=1796986161"></script>
+<script src="js/ui.js?v=1796986161"></script>
 </body>
 </html>

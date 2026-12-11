@@ -815,6 +815,31 @@
     }
   }
 
+  function updatePerfWarn(model, stats) {
+    var box = $('nnPerfWarn');
+    var txt = $('nnPerfWarnText');
+    if (!box || !txt || S.perfWarnDismissed) return;
+    if (!model) { box.classList.add('hidden'); return; }
+    if (stats && stats.visits >= 48 && stats.speed >= 40) {
+      box.classList.add('hidden');
+      return;
+    }
+    if (model.backend === 'wasm') {
+      txt.textContent = '当前浏览器未启用 WebGPU，正使用 CPU 推理（速度较慢）。建议换用桌面 Chrome/Edge 浏览器，或先选难度 1 游玩。';
+      box.classList.remove('hidden');
+      return;
+    }
+    if (model.isFallbackGpu) {
+      txt.textContent = '检测到浏览器正使用软件模拟显卡（可能关闭了硬件加速）。前往浏览器「设置 → 系统 → 使用图形加速」开启并重启，AI 速度可提升 10 倍以上！';
+      box.classList.remove('hidden');
+      return;
+    }
+    if (model.backend === 'webgpu' && stats && stats.visits >= 96 && stats.speed > 0 && stats.speed <= 25) {
+      txt.textContent = '检测到当前搜索较慢（' + stats.speed + '/s），可能未开启浏览器硬件加速。前往浏览器「设置 → 系统 → 使用图形加速」开启并重启，速度可提升 10 倍以上！';
+      box.classList.remove('hidden');
+    }
+  }
+
   function ensureNN(name) {
     if (!name) name = selfplay ? $(S.g?.turn === WHITE ? 'arenaWhite' : 'arenaBlack').value : $('humanModel').value;
     if (Tiers) name = Tiers.resolveId(name);
@@ -867,6 +892,7 @@
       var gpuTag = m.backend === 'webgpu' && m.gpuName ? ('webgpu·' + m.gpuName.replace(/NVIDIA GeForce /i, '').replace(/ Laptop GPU/i, '').slice(0, 18)) : m.backend;
       setNNStatus('就绪 · ' + gpuTag + ' · ' + Math.round(m.loadMs) + 'ms', 'good');
       updateStartLoadUI(100, 'AI 神经网络已就绪（' + gpuTag + ' · ' + Math.round(m.loadMs) + 'ms），点击下方即可开局！', 'ready');
+      updatePerfWarn(m, null);
       if (S.thinking && $('thinking')) $('thinking').textContent = '神经网络思考中…';
       return m;
     }).catch(function (err) {
@@ -922,7 +948,7 @@
         reuse: !rankedAI,
         cancel: function () { return searchId !== S.searchId; },
         onProgress: function (st) {
-          if (searchId === S.searchId) { S.nnStats = st; updatePanel(); requestDraw(); }
+          if (searchId === S.searchId) { S.nnStats = st; updatePerfWarn(model, st); updatePanel(); requestDraw(); }
         }
       });
     }).then(function (st) {
@@ -955,7 +981,12 @@
       } else if (!selfplay && st.visits >= 40) {
         S.aiLowWrStreak = 0;
       }
-      var mv = NNSTATE.search.bestMove({ temperature: rankedAI && curTier.temperature != null ? curTier.temperature : 0.05 });
+      // 安全受限的开局与均势微随机：彻底杜绝相同局面机械重复与天梯背谱刷分，同时不损失棋力
+      var curPly = S.history ? S.history.length : 0;
+      var moveOpts = curPly < 10
+        ? { temperature: 0.55, maxWinDrop: 0.015, minVisitRatio: 0.18 }
+        : { temperature: 0.25, maxWinDrop: 0.006, minVisitRatio: 0.50 };
+      var mv = NNSTATE.search.bestMove(moveOpts);
       completeAI(mv);
     }).catch(function (err) {
       if (searchId !== S.searchId) return;
@@ -1648,6 +1679,12 @@
   if ($('selThink')) {
     $('selThink').addEventListener('change', function () {
       S.thinkMs = parseInt(this.value, 10) || 3000;
+    });
+  }
+  if ($('btnDismissPerfWarn')) {
+    $('btnDismissPerfWarn').addEventListener('click', function () {
+      S.perfWarnDismissed = true;
+      if ($('nnPerfWarn')) $('nnPerfWarn').classList.add('hidden');
     });
   }
   if ($('selBatch')) {

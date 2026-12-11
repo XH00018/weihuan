@@ -19,7 +19,7 @@
   var saveRecord = null;
   var lastSavedMatchId = null;
   var record = window.RingsRecord;
-  var rankedClock = null, rankedClockTimer = null, rankedLastTick = 0, rankedSettled = false;
+  var rankedClock = null, rankedClockTimer = null, rankedLastTick = 0, rankedSettled = false, matchFinished = false;
 
   var cvs = document.getElementById('board');
   var ctx = cvs.getContext('2d');
@@ -31,6 +31,8 @@
     human: selfplay ? EMPTY : BLACK,
     diff: 'nn',
     thinkMs: selfplay ? 750 : 3000,
+    arenaBlackThinkMs: 750,
+    arenaWhiteThinkMs: 750,
     leafBatch: 24,
     gen: 0,
     autoThink: true, commitAI: false,
@@ -49,7 +51,7 @@
 
   var Tiers = window.RingsAITiers;
   function resolveTierUrl(name) {
-    return Tiers ? Tiers.url(name) : 'js/rings-4249.onnx';
+    return Tiers ? Tiers.url(name) : 'js/rings-50k.onnx';
   }
   function initTierSelects() {
     if (!Tiers) return;
@@ -57,10 +59,21 @@
     var entry = list[0] ? list[0].id : Tiers.highest().id;
     var hi = Tiers.highest().id;
     var sec = Tiers.secondHighest().id;
-    Tiers.populateSelect($('humanModel'), entry);
-    Tiers.populateSelect($('startModel'), entry);
-    Tiers.populateSelect($('arenaBlack'), hi);
-    Tiers.populateSelect($('arenaWhite'), latestSelfplay ? hi : sec);
+    if (rankedAI) {
+      // 天梯模式：按固定搜索数分档（难度 1: 100搜 · 难度 2: 800搜 ...）
+      Tiers.populateSelect($('humanModel'), entry);
+      Tiers.populateSelect($('startModel'), entry);
+    } else {
+      // 休闲模式：只切换底层神经网络权重，搜索时间/并发算力完全由玩家自由调控！
+      Tiers.populateModelSelect($('humanModel'), hi);
+      Tiers.populateModelSelect($('startModel'), hi);
+      var lbl1 = document.querySelector('label[for="humanModel"]');
+      var lbl2 = document.querySelector('label[for="startModel"]');
+      if (lbl1) lbl1.textContent = 'AI 权重';
+      if (lbl2) lbl2.textContent = 'AI 模型权重';
+    }
+    Tiers.populateModelSelect($('arenaBlack'), hi);
+    Tiers.populateModelSelect($('arenaWhite'), latestSelfplay ? hi : sec);
   }
   var networks = new Map();
   var searchJob = Promise.resolve();
@@ -444,7 +457,7 @@
       if (gen !== S.ownershipGen || !S.showOwnership) return;
       if (!model.hasOwnership) {
         S.ownershipMap = null;
-        S.ownershipNote = '当前权重不含领地预测，请切回 4249 或 2329 轮';
+        S.ownershipNote = '当前权重不含领地预测，请切换至含领地预测的神经网络权重';
         updateOwnershipLegend();
         requestDraw();
         return;
@@ -892,17 +905,21 @@
         });
       }
       var effBatch = model.supportsBatch ? (model.backend === 'webgpu' ? S.leafBatch : Math.min(4, S.leafBatch)) : 1;
+      // 休闲模式绝不限搜索数（完全按玩家思考限时/不限时自由搜）；天梯模式严格按难度固定搜索数！
       var effMaxSims = rankedAI
         ? (curTier.rankedSims || 800)
-        : (curTier.casualMaxSims ? curTier.casualMaxSims : (selfplay ? 20000 : Infinity));
+        : (selfplay ? 20000 : Infinity);
+      var effThinkMs = selfplay
+        ? (position.turn === BLACK ? S.arenaBlackThinkMs : S.arenaWhiteThinkMs)
+        : S.thinkMs;
       return NNSTATE.search.run(position, {
-        budgetMs: rankedAI ? 300000 : S.thinkMs,
+        budgetMs: rankedAI ? 300000 : effThinkMs,
         leafBatch: effBatch,
         maxSims: effMaxSims,
-        getBudget: function () { return rankedAI ? 300000 : (!pondering && (selfplay || S.autoThink) ? S.thinkMs : Infinity); },
+        getBudget: function () { return rankedAI ? 300000 : (!pondering && (selfplay || S.autoThink) ? effThinkMs : Infinity); },
         commit: function () { return !rankedAI && !pondering && S.commitAI; },
         paused: function () { return !rankedAI && !selfplay && S.paused; },
-        reuse: !rankedAI && !curTier.casualMaxSims,
+        reuse: !rankedAI,
         cancel: function () { return searchId !== S.searchId; },
         onProgress: function (st) {
           if (searchId === S.searchId) { S.nnStats = st; updatePanel(); requestDraw(); }
@@ -938,7 +955,7 @@
       } else if (!selfplay && st.visits >= 40) {
         S.aiLowWrStreak = 0;
       }
-      var mv = NNSTATE.search.bestMove({ temperature: curTier.temperature != null ? curTier.temperature : 0.05 });
+      var mv = NNSTATE.search.bestMove({ temperature: rankedAI && curTier.temperature != null ? curTier.temperature : 0.05 });
       completeAI(mv);
     }).catch(function (err) {
       if (searchId !== S.searchId) return;
@@ -1063,6 +1080,7 @@
     }
     S.g = g;
     S.history = kept;
+    matchFinished = false;
     setBanner('');
     $('moveStatus').textContent = '已悔棋（休闲模式不限次数）';
     updateHistPreview();
@@ -1100,6 +1118,7 @@
       S.diff = 'nn';
       S.thinkMs = [300, 750, 1500, 3000, 8000, 15000].includes(saveRecord.thinkMs) ? saveRecord.thinkMs : S.thinkMs;
       S.g = result;
+      matchFinished = Boolean(result.over);
       S.history = saveRecord.moves.map(function (point, index) {
         var color = states[index].turn === BLACK ? 'B:' : 'W:';
         return color + (point === null ? 'pass' : (point % S.n + 1) + ',' + (Math.floor(point / S.n) + 1));
@@ -1342,6 +1361,8 @@
   }
 
   function finish() {
+    if (matchFinished) return;
+    matchFinished = true;
     stopRankedClock();
     if (selfplay) watching = singleMove = false;
     var s = R.scores(S.g);
@@ -1395,12 +1416,34 @@
       '<button class="primary" id="btnAgain">再来一局</button>' +
       '<button class="ghost" id="btnReplayEnd">复盘本局</button>' +
       '<button class="ghost" id="btnHomeEnd">主界面</button>' +
-      '<button class="ghost" id="btnQuitEnd">退出游戏</button></div>');
-    var a = $('btnAgain'), rBtn = $('btnReplayEnd'), hBtn = $('btnHomeEnd'), qBtn = $('btnQuitEnd');
+      '<button class="ghost" id="btnCloseEnd">关闭弹窗</button></div>');
+    var a = $('btnAgain'), rBtn = $('btnReplayEnd'), hBtn = $('btnHomeEnd'), cBtn = $('btnCloseEnd');
     if (a) a.onclick = newGame;
     if (rBtn) rBtn.onclick = function () { savePromise.then(function (sv) { openReplay(sv && sv.id); }); };
     if (hBtn) hBtn.onclick = goHome;
-    if (qBtn) qBtn.onclick = quitApp;
+    if (cBtn) cBtn.onclick = function () {
+      stopPendingAI();
+      stopRankedClock();
+      S.thinking = false;
+      S.pondering = false;
+      S.started = false;
+      S.nnStats = null;
+      S.lastWinrate = null;
+      S.aiLowWrStreak = 0;
+      S.ownershipMap = null;
+      S.ownershipNote = '';
+      S.history = [];
+      S.anim = [];
+      S.hover = -1;
+      matchFinished = false;
+      rankedSettled = false;
+      S.g = R.createGame(S.n, { layout: S.layout });
+      setBanner('');
+      $('moveStatus').textContent = '已重置为空棋盘，点击「新开一局」即可开始。';
+      updateHistPreview();
+      updatePanel();
+      requestDraw();
+    };
     updatePanel(); requestDraw();
   }
 
@@ -1417,6 +1460,7 @@
     stopPendingAI();
     stopRankedClock();
     rankedSettled = false;
+    matchFinished = false;
     watching = singleMove = false;
     S.nnStats = null;
     S.lastWinrate = null;
@@ -1630,6 +1674,9 @@
   if ($('btnHome')) $('btnHome').addEventListener('click', goHome);
   if ($('btnStartHome')) $('btnStartHome').addEventListener('click', goHome);
   if ($('btnQuit')) $('btnQuit').addEventListener('click', quitApp);
+  if (!window.pywebview && $('btnQuit')) {
+    $('btnQuit').classList.add('hidden');
+  }
   if (window.parent && window.parent !== window) {
     if ($('btnHome')) $('btnHome').classList.add('hidden');
     if ($('btnQuit')) $('btnQuit').classList.add('hidden');
@@ -1704,8 +1751,17 @@
   $('humanModel').addEventListener('change', function () {
     if ($('startModel')) $('startModel').value = this.value;
     if (selfplay) return;
+    if (rankedAI && S.started && S.g && !S.g.over && S.history.length > 0) {
+      updateRankedClockUI();
+      return;
+    }
     stopPendingAI();
     S.thinking = false;
+    if (!S.started || !S.g || S.g.over) {
+      if (rankedAI) { syncRankedStartUI(); updateRankedClockUI(); }
+      updatePanel();
+      return;
+    }
     if (S.showOwnership) refreshOwnership();
     step();
   });
@@ -1728,10 +1784,22 @@
   }
   initTierSelects();
   if (selfplay) {
-    var topTier = Tiers ? Tiers.highest() : { name: '难度 1', iter: 4249 };
-    $('gameModeLabel').textContent = latestSelfplay ? (topTier.name + ' · 同档自对弈') : 'AI 擂台';
-    $('arenaBlack').value = Tiers ? Tiers.highest().id : 'lv1';
-    $('arenaWhite').value = Tiers ? (latestSelfplay ? Tiers.highest().id : Tiers.secondHighest().id) : 'lv1';
+    var topTier = Tiers ? Tiers.highest() : { name: '难度 3', iter: 4167 };
+    $('gameModeLabel').textContent = latestSelfplay ? 'AI 擂台 · 自由权重与思考时间' : 'AI 擂台';
+    var trSp = document.querySelector('.think-row');
+    if (trSp) trSp.classList.add('hidden');
+    if ($('arenaBlackThink')) {
+      $('arenaBlackThink').value = String(S.arenaBlackThinkMs);
+      $('arenaBlackThink').addEventListener('change', function () {
+        S.arenaBlackThinkMs = parseInt(this.value, 10) || 750;
+      });
+    }
+    if ($('arenaWhiteThink')) {
+      $('arenaWhiteThink').value = String(S.arenaWhiteThinkMs);
+      $('arenaWhiteThink').addEventListener('change', function () {
+        S.arenaWhiteThinkMs = parseInt(this.value, 10) || 750;
+      });
+    }
     ['arenaBlack', 'arenaWhite'].forEach(function (id) {
       $(id).addEventListener('change', function () { pauseSelfplay(); newGame(); });
     });

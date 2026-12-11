@@ -8,7 +8,7 @@
   const el = id => document.getElementById(id);
 
   const Tiers = window.RingsAITiers || null;
-  if (Tiers) Tiers.populateSelect(el('aiModel'), Tiers.highest().id);
+  if (Tiers) (Tiers.populateModelSelect || Tiers.populateSelect)(el('aiModel'), Tiers.highest().id);
 
   const board = el('board');
   board.style.setProperty('--size', 18);
@@ -100,7 +100,7 @@
     const key = Tiers ? Tiers.resolveId(el('aiModel').value) : el('aiModel').value;
     if (modelCache.has(key)) return modelCache.get(key);
     setAiStatus('加载模型…', 'busy');
-    const url = Tiers ? Tiers.url(key) : 'js/rings-4249.onnx';
+    const url = Tiers ? Tiers.url(key) : 'js/rings-50k.onnx';
     const p = NN.createNet({
       modelUrl: url,
       wasmPaths: new URL('js/vendor/ort/', window.location.href).href,
@@ -528,7 +528,7 @@
       if (gen !== ownershipGen || !showOwnership) return;
       if (!model.hasOwnership) {
         ownershipMap = null;
-        el('ownNote').textContent = '当前权重不含领地头，请选 4249 或 2329 轮';
+        el('ownNote').textContent = '当前权重不含领地头，请切换至含领地预测的神经网络权重';
         renderBoardOverlays();
         return;
       }

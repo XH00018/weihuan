@@ -791,7 +791,7 @@
     try {
       if (!specModel) {
         specModel = await NN.createNet({
-          modelUrl: Tiers ? Tiers.highest().modelUrl : 'js/rings-4249.onnx',
+          modelUrl: Tiers ? Tiers.highest().modelUrl : 'js/rings-50k.onnx',
           wasmPaths: new URL('js/vendor/ort/', window.location.href).href,
           threads: Math.max(1, Math.min(4, navigator.hardwareConcurrency || 4)),
           providers: ['webgpu', 'wasm'],

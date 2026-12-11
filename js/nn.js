@@ -416,7 +416,7 @@
 
   function preloadAssets(opts) {
     opts = opts || {};
-    var modelUrl = opts.modelUrl || 'js/rings-4249.onnx';
+    var modelUrl = opts.modelUrl || 'js/rings-50k.onnx';
     var wasmPaths = opts.wasmPaths || (typeof window !== 'undefined' ? new URL('js/vendor/ort/', window.location.href).href : '');
     var tasks = [loadModelBinary(modelUrl).catch(function () {})];
     if (wasmPaths) tasks.push(loadWasmBinary(wasmPaths).catch(function () {}));
@@ -570,14 +570,26 @@
           return chain.then(function () { return results; });
         }
         var planeSize = inputPlanes * 324;
-        var totalLen = b * planeSize;
+        // WebGPU 对每种新 batch 形状都会编译一次 WGSL 着色器管线：
+        // 将 batch 向上对齐到少量固定档位 [4, 8, 16, 24, 32]，大幅减少首次/前百手管线编译卡顿！
+        var padB = b;
+        if (backend === 'webgpu') {
+          var buckets = [4, 8, 16, 24, 32];
+          for (var bk = 0; bk < buckets.length; bk++) {
+            if (buckets[bk] >= b) { padB = buckets[bk]; break; }
+          }
+        }
+        var totalLen = padB * planeSize;
         if (!batchScratch || batchScratch.length !== totalLen) {
           batchScratch = new Float32Array(totalLen);
         }
         for (var i = 0; i < b; i++) {
           batchScratch.set(planesList[i], i * planeSize);
         }
-        var tensor = new ort.Tensor('float32', batchScratch, [b, inputPlanes, 18, 18]);
+        if (padB > b) {
+          batchScratch.fill(0, b * planeSize, totalLen);
+        }
+        var tensor = new ort.Tensor('float32', batchScratch, [padB, inputPlanes, 18, 18]);
         var feeds = {};
         feeds[inputName] = tensor;
         var t = now();
@@ -586,7 +598,7 @@
           var vd = out[valueName].data;
           var wd = out.wdl ? out.wdl.data : null;
           var sd = out.score_mean ? out.score_mean.data : null;
-          var pStride = pd.length / b;
+          var pStride = pd.length / padB;
           var res = new Array(b);
           for (var k = 0; k < b; k++) {
             var pol = new Float32Array(pStride);

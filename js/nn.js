@@ -531,6 +531,9 @@
       }
 
       function evaluate(planes) {
+        if (backend === 'webgpu' && supportsBatch) {
+          return evaluateBatch([planes]).then(function (arr) { return arr[0]; });
+        }
         var tensor = new ort.Tensor('float32', planes, [1, inputPlanes, 18, 18]);
         var feeds = {};
         feeds[inputName] = tensor;
@@ -557,7 +560,7 @@
       function evaluateBatch(planesList) {
         var b = planesList.length;
         if (b === 0) return Promise.resolve([]);
-        if (b === 1 || !supportsBatch) {
+        if (!supportsBatch || (b === 1 && backend !== 'webgpu')) {
           var results = new Array(b);
           var chain = Promise.resolve();
           for (var idx = 0; idx < b; idx++) {
@@ -570,14 +573,11 @@
           return chain.then(function () { return results; });
         }
         var planeSize = inputPlanes * 324;
-        // WebGPU 对每种新 batch 形状都会编译一次 WGSL 着色器管线：
-        // 将 batch 向上对齐到少量固定档位 [4, 8, 16, 24, 32]，大幅减少首次/前百手管线编译卡顿！
+        // WebGPU 对每种新 batch 形状都会重新编译全套 WGSL 着色器管线（每次 2~4 秒）：
+        // 将所有 b <= 24（含单叶子展开）统一复用同一套 batch=24 管线，首手零重编译卡顿！
         var padB = b;
         if (backend === 'webgpu') {
-          var buckets = [4, 8, 16, 24, 32];
-          for (var bk = 0; bk < buckets.length; bk++) {
-            if (buckets[bk] >= b) { padB = buckets[bk]; break; }
-          }
+          padB = b <= 24 ? 24 : (b <= 32 ? 32 : b);
         }
         var totalLen = padB * planeSize;
         if (!batchScratch || batchScratch.length !== totalLen) {
@@ -598,16 +598,24 @@
           var vd = out[valueName].data;
           var wd = out.wdl ? out.wdl.data : null;
           var sd = out.score_mean ? out.score_mean.data : null;
+          var od = (b === 1 && out.ownership && out.ownership.data) ? out.ownership.data : null;
           var pStride = pd.length / padB;
+          var oStride = od ? (od.length / padB) : 0;
           var res = new Array(b);
           for (var k = 0; k < b; k++) {
             var pol = new Float32Array(pStride);
             pol.set(pd.subarray(k * pStride, (k + 1) * pStride));
+            var own = null;
+            if (b === 1 && od && k === 0) {
+              own = new Float32Array(oStride);
+              own.set(od.subarray(0, oStride));
+            }
             res[k] = {
               policy: pol,
               value: vd[k],
               wdl: wd ? [wd[k * 3], wd[k * 3 + 1], wd[k * 3 + 2]] : null,
-              score: sd ? sd[k] : null
+              score: sd ? sd[k] : null,
+              ownership: own
             };
           }
           evalMs += now() - t;
@@ -647,6 +655,19 @@
         evaluateBatch: evaluateBatch,
         release: function () { try { return sess.release(); } catch (e) { return null; } }
       };
+      // WebGPU 预热唯一的 batch=24 着色器管线，首手落子直接全速运行，不再出现前 200 访 17/s 的编译卡顿
+      if (backend === 'webgpu' && supportsBatch) {
+        return evaluateBatch([new Float32Array(inputPlanes * 324)]).then(function () {
+          evals = 0;
+          evalMs = 0;
+          model.loadMs = now() - t0;
+          return model;
+        }).catch(function () {
+          evals = 0;
+          evalMs = 0;
+          return model;
+        });
+      }
       return model;
     });
   }

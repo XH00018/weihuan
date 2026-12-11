@@ -53,10 +53,12 @@
   }
   function initTierSelects() {
     if (!Tiers) return;
+    var list = Tiers.unlocked();
+    var entry = list[0] ? list[0].id : Tiers.highest().id;
     var hi = Tiers.highest().id;
     var sec = Tiers.secondHighest().id;
-    Tiers.populateSelect($('humanModel'), hi);
-    Tiers.populateSelect($('startModel'), hi);
+    Tiers.populateSelect($('humanModel'), entry);
+    Tiers.populateSelect($('startModel'), entry);
     Tiers.populateSelect($('arenaBlack'), hi);
     Tiers.populateSelect($('arenaWhite'), latestSelfplay ? hi : sec);
   }
@@ -773,20 +775,54 @@
     }
   }
 
+  function updateStartLoadUI(pct, text, state) {
+    var box = $('startLoadBox');
+    var tx = $('startLoadText');
+    var pc = $('startLoadPct');
+    var bar = $('startLoadBar');
+    if (!box || !tx || !pc || !bar) return;
+    tx.textContent = text;
+    pc.textContent = state === 'ready' ? '就绪' : (state === 'error' ? '失败' : (pct + '%'));
+    bar.style.width = Math.max(0, Math.min(100, pct)) + '%';
+    if (state === 'ready') {
+      box.style.borderColor = 'rgba(88,206,152,.45)';
+      box.style.background = 'rgba(88,206,152,.09)';
+      pc.style.color = '#6ee0a0';
+      bar.style.background = '#58ce98';
+    } else if (state === 'error') {
+      box.style.borderColor = 'rgba(238,106,118,.5)';
+      box.style.background = 'rgba(238,106,118,.10)';
+      pc.style.color = '#ff7b8e';
+      bar.style.background = '#ee6a76';
+    } else {
+      box.style.borderColor = 'rgba(46,220,255,.32)';
+      box.style.background = 'rgba(46,220,255,.07)';
+      pc.style.color = '#6ce2ff';
+      bar.style.background = 'linear-gradient(90deg,#2edcff,#e5b168)';
+    }
+  }
+
   function ensureNN(name) {
     if (!name) name = selfplay ? $(S.g?.turn === WHITE ? 'arenaWhite' : 'arenaBlack').value : $('humanModel').value;
     if (Tiers) name = Tiers.resolveId(name);
-    if (!networks.has(name)) networks.set(name, {});
-    var NNSTATE = networks.get(name);
-    if (NNSTATE.model) return Promise.resolve(NNSTATE.model);
+    var urlKey = resolveTierUrl(name);
+    if (!networks.has(urlKey)) networks.set(urlKey, {});
+    var NNSTATE = networks.get(urlKey);
+    if (NNSTATE.model) {
+      var m0 = NNSTATE.model;
+      updateStartLoadUI(100, 'AI 神经网络已就绪（' + m0.backend + ' · 可立即开局）', 'ready');
+      return Promise.resolve(m0);
+    }
     if (NNSTATE.loading) return NNSTATE.loading;
     if (!NN || !MCTS) {
       setNNStatus('神经网络脚本未加载', 'bad');
+      updateStartLoadUI(0, '神经网络脚本未加载', 'error');
       return Promise.reject(new Error('nn.js / mcts.js 未加载'));
     }
     setNNStatus('准备加载神经网络…');
+    updateStartLoadUI(2, '首次正在下载 AI 模型与引擎（下完永久缓存，下次秒开）…', 'loading');
     NNSTATE.loading = NN.createNet({
-      modelUrl: resolveTierUrl(name),
+      modelUrl: urlKey,
       // 必须是绝对 URL：ORT 会用 dynamic import 加载 .mjs，
       // 传 'js/vendor/ort/' 这种裸前缀会报 Failed to resolve module specifier
       wasmPaths: new URL('js/vendor/ort/', window.location.href).href,
@@ -799,6 +835,13 @@
           ? '初始化 AI 引擎（编译 GPU 着色器）…'
           : ('下载 AI 模型 ' + p.pct + '% (' + p.loadedMB + '/' + p.totalMB + ' MB)…');
         setNNStatus(msg);
+        updateStartLoadUI(
+          p.stage === 'init' ? 98 : p.pct,
+          p.stage === 'init'
+            ? '模型下载完成，正在初始化 GPU 加速引擎…'
+            : ('首次下载 AI 模型中（' + p.loadedMB + '/' + p.totalMB + ' MB，完成后永久缓存，下次秒开）…'),
+          'loading'
+        );
         if (S.thinking && $('thinking')) {
           $('thinking').textContent = p.stage === 'init'
             ? '首次初始化 AI 引擎…'
@@ -810,12 +853,14 @@
       NNSTATE.loading = null;
       var gpuTag = m.backend === 'webgpu' && m.gpuName ? ('webgpu·' + m.gpuName.replace(/NVIDIA GeForce /i, '').replace(/ Laptop GPU/i, '').slice(0, 18)) : m.backend;
       setNNStatus('就绪 · ' + gpuTag + ' · ' + Math.round(m.loadMs) + 'ms', 'good');
+      updateStartLoadUI(100, 'AI 神经网络已就绪（' + gpuTag + ' · ' + Math.round(m.loadMs) + 'ms），点击下方即可开局！', 'ready');
       if (S.thinking && $('thinking')) $('thinking').textContent = '神经网络思考中…';
       return m;
     }).catch(function (err) {
       NNSTATE.loading = null;
       NNSTATE.error = err;
       setNNStatus('神经网络加载失败：' + (err && err.message || err), 'bad');
+      updateStartLoadUI(0, '神经网络加载失败：' + (err && err.message || err), 'error');
       throw err;
     });
     return NNSTATE.loading;
@@ -831,8 +876,9 @@
     var position = R.cloneGame(S.g);
     var name = selfplay ? $(S.g.turn === BLACK ? 'arenaBlack' : 'arenaWhite').value : $('humanModel').value;
     if (Tiers) name = Tiers.resolveId(name);
+    var curTier = Tiers ? Tiers.get(name) : { rankedSims: 800, casualMaxSims: null, temperature: 0.05, elo: 1400, name: '难度 2' };
     var loading = ensureNN(name);
-    var NNSTATE = networks.get(name);
+    var NNSTATE = networks.get(resolveTierUrl(name));
     // Wait for the prior search to yield before reusing its tree.
     searchJob = searchJob.then(function () { return loading; }).then(function (model) {
       if (searchId !== S.searchId) return null;
@@ -846,8 +892,9 @@
         });
       }
       var effBatch = model.supportsBatch ? (model.backend === 'webgpu' ? S.leafBatch : Math.min(4, S.leafBatch)) : 1;
-      var curTier = Tiers ? Tiers.get(name) : { rankedSims: 800, elo: 1400, name: '难度 1' };
-      var effMaxSims = rankedAI ? (curTier.rankedSims || 800) : (selfplay ? 20000 : Infinity);
+      var effMaxSims = rankedAI
+        ? (curTier.rankedSims || 800)
+        : (curTier.casualMaxSims ? curTier.casualMaxSims : (selfplay ? 20000 : Infinity));
       return NNSTATE.search.run(position, {
         budgetMs: rankedAI ? 300000 : S.thinkMs,
         leafBatch: effBatch,
@@ -855,7 +902,7 @@
         getBudget: function () { return rankedAI ? 300000 : (!pondering && (selfplay || S.autoThink) ? S.thinkMs : Infinity); },
         commit: function () { return !rankedAI && !pondering && S.commitAI; },
         paused: function () { return !rankedAI && !selfplay && S.paused; },
-        reuse: !rankedAI,
+        reuse: !rankedAI && !curTier.casualMaxSims,
         cancel: function () { return searchId !== S.searchId; },
         onProgress: function (st) {
           if (searchId === S.searchId) { S.nnStats = st; updatePanel(); requestDraw(); }
@@ -891,7 +938,7 @@
       } else if (!selfplay && st.visits >= 40) {
         S.aiLowWrStreak = 0;
       }
-      var mv = NNSTATE.search.bestMove({ temperature: 0.05 });
+      var mv = NNSTATE.search.bestMove({ temperature: curTier.temperature != null ? curTier.temperature : 0.05 });
       completeAI(mv);
     }).catch(function (err) {
       if (searchId !== S.searchId) return;
@@ -1744,7 +1791,11 @@
     if (latestSelfplay) startSelfplay(false);
   }
   else if (m) { debugSim(parseInt(m[1], 10)); }
-  else { showStart(); }
+  else {
+    showStart();
+    // 无论是休闲人机还是天梯人机，打开开始界面立即后台加载并驱动可视进度条
+    ensureNN().catch(function () {});
+  }
   if (saveMode) record.load(saveMode).then(function (saved) {
     if (!saved || saveRecord) return;
     saveRecord = saved;

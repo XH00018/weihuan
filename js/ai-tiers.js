@@ -17,26 +17,45 @@
       id: 'lv1',
       level: 1,
       name: '难度 1',
-      short: '难度 1',
-      detail: '难度 1 · 4249 轮 (5.1万局)',
+      short: '难度 1（轻搜）',
+      detail: '难度 1 · 轻搜入门（80 搜索 · 1200 Elo）',
+      iter: 4249,
+      games: 50984,
+      elo: 1200,
+      rankedSims: 80,
+      casualMaxSims: 80,
+      temperature: 0.18,
+      modelUrl: 'js/rings-4249.onnx',
+      unlocked: true
+    },
+    {
+      id: 'lv2',
+      level: 2,
+      name: '难度 2',
+      short: '难度 2（800搜）',
+      detail: '难度 2 · 4249 轮标准（800 搜索 · 1400 Elo）',
       iter: 4249,
       games: 50984,
       elo: 1400,
       rankedSims: 800,
+      casualMaxSims: null,
+      temperature: 0.05,
       modelUrl: 'js/rings-4249.onnx',
       unlocked: true
     }
-    // ---------- 后续扩展模板（训出更强权重后按顺序追加即可） ----------
+    // ---------- 后续扩展模板（训出更强权重后按顺序追加 lv3 / lv4 / lv5 即可） ----------
     // {
-    //   id: 'lv2',
-    //   level: 2,
-    //   name: '难度 2',
-    //   short: '难度 2',
-    //   detail: '难度 2 · XXXX 轮 (6万局)',
+    //   id: 'lv3',
+    //   level: 3,
+    //   name: '难度 3',
+    //   short: '难度 3',
+    //   detail: '难度 3 · XXXX 轮（6万局 · 800 搜索 · 1600 Elo）',
     //   iter: 5000,
     //   games: 60000,
     //   elo: 1600,
     //   rankedSims: 800,
+    //   casualMaxSims: null,
+    //   temperature: 0.05,
     //   modelUrl: 'js/rings-5000.onnx',
     //   unlocked: true
     // }

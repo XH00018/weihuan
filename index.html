@@ -673,7 +673,7 @@
           <button class="tile ranked-tile" data-open="ranked-ai">
             <span class="tile-tag">天梯人机</span>
             <b>人机对弈（天梯）</b>
-            <small>固定 18×18 方形 · 自选角/边式 · AI 固定 800 次搜索（消除电脑性能差异）· 玩家 20分+30秒×3 · 结算 Elo</small>
+            <small>固定 18×18 方形 · 自选角/边式 · AI 按难度固定搜索数（难度 1: 80 搜 · 难度 2: 800 搜）· 玩家 20分+30秒×3 · 结算 Elo</small>
           </button>
           <button class="tile ranked-tile" data-open="ranked-match">
             <span class="tile-tag">真人天梯</span>
@@ -717,26 +717,26 @@
     </div>
   </section>
 
-  <iframe id="human" title="人机对弈" data-src="play.html?mode=latest&v=1796964673" allow="autoplay" hidden></iframe>
-  <iframe id="selfplay" title="AI 擂台" data-src="play.html?mode=latest-selfplay&v=1796964673" allow="autoplay" hidden></iframe>
-  <iframe id="replay" title="棋谱复盘" data-src="replay.html?v=1796964673" allow="autoplay" hidden></iframe>
-  <iframe id="local" title="本地双人" data-src="围环联机.html?local=1&v=1796964673" allow="autoplay" hidden></iframe>
-  <iframe id="guest" title="多人好友房" data-src="围环联机.html?v=1796964673" allow="autoplay" hidden></iframe>
-  <iframe id="friends" title="好友与私聊" data-src="friends.html?v=1796964673" allow="autoplay" hidden></iframe>
-  <iframe id="ranked-ai" title="天梯人机" data-src="play.html?mode=ranked-ai&v=1796964673" allow="autoplay" hidden></iframe>
-  <iframe id="ranked-match" title="天梯匹配" data-src="ranked-match.html?v=1796964673" allow="autoplay" hidden></iframe>
-  <iframe id="leaderboard" title="天梯排行榜" data-src="leaderboard.html?v=1796964673" allow="autoplay" hidden></iframe>
-  <iframe id="online" title="临时房间" data-src="围环联机.html?v=1796964673" hidden></iframe>
-  <iframe id="tutorial" title="新手教程" data-src="tutorial.html?v=1796964673" hidden></iframe>
-  <iframe id="lab" title="规则速查与实验器" data-src="规则实验器.html?v=1796964673" hidden></iframe>
+  <iframe id="human" title="人机对弈" data-src="play.html?mode=latest&v=1796965735" allow="autoplay" hidden></iframe>
+  <iframe id="selfplay" title="AI 擂台" data-src="play.html?mode=latest-selfplay&v=1796965735" allow="autoplay" hidden></iframe>
+  <iframe id="replay" title="棋谱复盘" data-src="replay.html?v=1796965735" allow="autoplay" hidden></iframe>
+  <iframe id="local" title="本地双人" data-src="围环联机.html?local=1&v=1796965735" allow="autoplay" hidden></iframe>
+  <iframe id="guest" title="多人好友房" data-src="围环联机.html?v=1796965735" allow="autoplay" hidden></iframe>
+  <iframe id="friends" title="好友与私聊" data-src="friends.html?v=1796965735" allow="autoplay" hidden></iframe>
+  <iframe id="ranked-ai" title="天梯人机" data-src="play.html?mode=ranked-ai&v=1796965735" allow="autoplay" hidden></iframe>
+  <iframe id="ranked-match" title="天梯匹配" data-src="ranked-match.html?v=1796965735" allow="autoplay" hidden></iframe>
+  <iframe id="leaderboard" title="天梯排行榜" data-src="leaderboard.html?v=1796965735" allow="autoplay" hidden></iframe>
+  <iframe id="online" title="临时房间" data-src="围环联机.html?v=1796965735" hidden></iframe>
+  <iframe id="tutorial" title="新手教程" data-src="tutorial.html?v=1796965735" hidden></iframe>
+  <iframe id="lab" title="规则速查与实验器" data-src="规则实验器.html?v=1796965735" hidden></iframe>
 
-  <script src="js/vendor/mqtt/mqtt.min.js?v=1796964673"></script>
-  <script src="js/online-relay.js?v=1796964673"></script>
-  <script src="js/rules.js?v=1796964673"></script>
-  <script src="js/ai-tiers.js?v=1796964673"></script>
-  <script src="js/accounts.js?v=1796964673"></script>
-  <script src="js/friends.js?v=1796964673"></script>
-  <script src="js/match-record.js?v=1796964673"></script>
+  <script src="js/vendor/mqtt/mqtt.min.js?v=1796965735"></script>
+  <script src="js/online-relay.js?v=1796965735"></script>
+  <script src="js/rules.js?v=1796965735"></script>
+  <script src="js/ai-tiers.js?v=1796965735"></script>
+  <script src="js/accounts.js?v=1796965735"></script>
+  <script src="js/friends.js?v=1796965735"></script>
+  <script src="js/match-record.js?v=1796965735"></script>
   <script>
     const panels = [...document.querySelectorAll('#home, iframe')];
     const params = new URLSearchParams(location.search);
@@ -1252,7 +1252,7 @@
           ],
           ct: 'application/octet-stream' },
       ];
-      caches.open('rings-ai-cache-v2').then(cache => {
+      caches.open('rings-ai-cache-v3').then(cache => {
         warmList.forEach(async item => {
           try {
             const hit = await cache.match(item.key);

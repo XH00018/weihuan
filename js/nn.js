@@ -263,7 +263,7 @@
     return (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now();
   }
 
-  var AI_CACHE_NAME = 'rings-ai-cache-v2';
+  var AI_CACHE_NAME = 'rings-ai-cache-v3';
   var cachedWasmBuf = null;
   var wasmLoadPromise = null;
   var modelBufCache = {};
@@ -404,7 +404,7 @@
       return Promise.resolve(b);
     }
     if (modelLoadPromises[modelUrl]) return modelLoadPromises[modelUrl];
-    modelLoadPromises[modelUrl] = fetchCachedBinary(modelUrl, 'onnx', 7570000, onProgress).then(function (u8) {
+    modelLoadPromises[modelUrl] = fetchCachedBinary(modelUrl, 'onnx', 15065631, onProgress).then(function (u8) {
       modelBufCache[modelUrl] = u8;
       return u8;
     }).catch(function (err) {
@@ -464,11 +464,11 @@
     // 在浏览器中并行拉取 WASM 引擎与 ONNX 权重（优先持久缓存 + 国内极速镜像），避免串行傻等
     var preparePromise;
     if (typeof opts.modelUrl === 'string' && typeof fetch === 'function' && opts.wasmPaths) {
-      var st = { wLoaded: 0, wTotal: 29520971, mLoaded: 0, mTotal: 7570000 };
+      var st = { wLoaded: 0, wTotal: 29520971, mLoaded: 0, mTotal: 15065631 };
       var emit = function () {
         if (!onProgress) return;
         var loaded = st.wLoaded + st.mLoaded;
-        var total = Math.max(loaded, (st.wTotal || 29520971) + (st.mTotal || 7570000));
+        var total = Math.max(loaded, (st.wTotal || 29520971) + (st.mTotal || 15065631));
         var pct = Math.min(99, Math.round((loaded / total) * 100));
         onProgress({
           stage: 'download',

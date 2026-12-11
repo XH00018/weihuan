@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>围环 · 拓扑包围围棋</title>
-<link rel="stylesheet" href="css/style.css?v=1796964673">
+<link rel="stylesheet" href="css/style.css?v=1796965735">
 </head>
 <body>
 <div id="app">
@@ -287,6 +287,16 @@
       </div>
     </div>
 
+    <div id="startLoadBox" style="margin-bottom:12px;padding:10px 12px;border-radius:10px;background:rgba(46,220,255,.07);border:1px solid rgba(46,220,255,.28)">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:12.5px">
+        <span id="startLoadText" style="color:#d6edf6;font-weight:600">正在准备神经网络 AI 模型（首次下载完成后将永久缓存，下次秒开）…</span>
+        <span id="startLoadPct" style="color:#6ce2ff;font-weight:800;font-variant-numeric:tabular-nums">0%</span>
+      </div>
+      <div style="margin-top:7px;height:7px;border-radius:999px;background:rgba(255,255,255,.10);overflow:hidden">
+        <div id="startLoadBar" style="height:100%;width:0%;border-radius:999px;background:linear-gradient(90deg,#2edcff,#e5b168);transition:width .2s ease"></div>
+      </div>
+    </div>
+
     <div class="start-actions">
       <button id="btnStart" class="primary big-btn" type="button">开始对局</button>
       <button id="btnResumeStart" class="ghost big-ghost hidden" type="button">继续上次对局</button>
@@ -313,16 +323,16 @@
   </div>
 </div>
 
-<script src="js/vendor/ort/ort.min.js?v=1796964673"></script>
-<script src="js/rules.js?v=1796964673"></script>
-<script src="js/ai-tiers.js?v=1796964673"></script>
-<script src="js/clock.js?v=1796964673"></script>
-<script src="js/accounts.js?v=1796964673"></script>
-<script src="js/sound.js?v=1796964673"></script>
-<script src="js/match-record.js?v=1796964673"></script>
-<script src="js/ai.js?v=1796964673"></script>
-<script src="js/nn.js?v=1796964673"></script>
-<script src="js/mcts.js?v=1796964673"></script>
-<script src="js/ui.js?v=1796964673"></script>
+<script src="js/vendor/ort/ort.min.js?v=1796965735"></script>
+<script src="js/rules.js?v=1796965735"></script>
+<script src="js/ai-tiers.js?v=1796965735"></script>
+<script src="js/clock.js?v=1796965735"></script>
+<script src="js/accounts.js?v=1796965735"></script>
+<script src="js/sound.js?v=1796965735"></script>
+<script src="js/match-record.js?v=1796965735"></script>
+<script src="js/ai.js?v=1796965735"></script>
+<script src="js/nn.js?v=1796965735"></script>
+<script src="js/mcts.js?v=1796965735"></script>
+<script src="js/ui.js?v=1796965735"></script>
 </body>
 </html>

@@ -16,7 +16,9 @@
   var LEGACY_KEY = 'rings.accounts.v1';
   var LOCK_KEY = 'rings.active_pvp_lock.v1';
   var DEFAULT_ELO = 1200;
-  var LADDER_URL = (typeof window !== 'undefined' && window.RINGS_LADDER_URL) || '/api/ladder';
+  var LADDER_URL = (typeof window !== 'undefined' && window.RINGS_LADDER_URL) ||
+    (typeof location !== 'undefined' && /^(www\.weihuan123\.com|xh00018\.github\.io)$/.test(location.hostname)
+      ? 'https://weihuan123.com/api/ladder' : '/api/ladder');
 
   function randomHex(bytesLen) {
     var arr = new Uint8Array(bytesLen);
@@ -76,6 +78,7 @@
     if (typeof window === 'undefined' || !/^https?:$/.test(location.protocol)) return Promise.resolve();
     ladderQueue = ladderQueue.catch(() => {}).then(async function () {
       var firstErr = null;
+      var uploaded = 0;
       for (const a of loadStore().accounts) {
         if (!a || !/^u_[a-z0-9]+_[a-f0-9]{6}$/.test(String(a.id || ''))) continue;
         const elo = Math.max(100, Math.round(Number(a.elo) || DEFAULT_ELO));
@@ -99,14 +102,16 @@
         if (!secret) { secret = randomHex(32); localStorage.setItem(key, secret); }
         try {
           const reply = await fetch(LADDER_URL, {method:'PUT', headers:{'Content-Type':'application/json',
-            Authorization:'Bearer ' + secret}, body});
+            Authorization:'Bearer ' + secret}, body, signal:AbortSignal.timeout(8000)});
           if (!reply.ok) throw new Error('同步失败 ' + reply.status);
           acknowledged.set(a.id, body);
+          uploaded++;
         } catch (err) {
           if (!firstErr) firstErr = err;
         }
       }
       if (firstErr) throw firstErr;
+      return uploaded;
     });
     return ladderQueue;
   }
@@ -446,5 +451,8 @@
 
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   if (root) root.RingsAccounts = api;
-  if (typeof window !== "undefined") syncLadder().catch(() => {});
+  if (typeof window !== 'undefined') {
+    syncLadder().catch(() => {});
+    window.addEventListener('online', function () { syncLadder().catch(() => {}); });
+  }
 }(typeof window !== 'undefined' ? window : globalThis));

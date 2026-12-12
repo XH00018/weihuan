@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>围环 · 天梯排行榜与账号中心</title>
-  <link rel="stylesheet" href="css/rules-lab.css?v=1797060513">
+  <link rel="stylesheet" href="css/rules-lab.css?v=1797067955">
   <style>
     main { max-width: 1120px }
     .top-grid { display: grid; grid-template-columns: minmax(0, 1.32fr) minmax(300px, 0.88fr); gap: 16px; margin-bottom: 18px }
@@ -193,8 +193,8 @@
     </section>
   </main>
 
-  <script src="js/ai-tiers.js?v=1797060513"></script>
-  <script src="js/accounts.js?v=1797060513"></script>
+  <script src="js/ai-tiers.js?v=1797067955"></script>
+  <script src="js/accounts.js?v=1797067955"></script>
   <script>
     (function () {
       'use strict';
@@ -328,23 +328,41 @@
           }));
         }
 
-        // 排行榜（严格仅展示昵称、段位、Elo、胜负和，绝无手机号或密码！）
-        let list = A.getLeaderboard();
-        const status = $('ladderStatus');
-        try {
-          let synced = true;
-          await A.syncLadder().catch(() => { synced = false; });
-          const response = await fetch(A.ladderUrl, {cache:'no-store'});
-          if (!response.ok) throw new Error();
+        const sync = A.syncLadder().then(
+          uploaded => ({uploaded, ok: true}), () => ({uploaded: 0, ok: false})
+        );
+        async function readGlobal() {
+          const response = await fetch(A.ladderUrl, {cache:'no-store', signal:AbortSignal.timeout(8000)});
+          if (!response.ok) throw new Error('HTTP ' + response.status);
           const players = await response.json();
-          if (!Array.isArray(players)) throw new Error();
-          if (request !== ladderRequest) return;
-          list = players.map(p => ({...p, isSelf:p.id === cur?.id, global:true}));
-          status.textContent = synced ? '全服排名' : '全服排名 · 本机战绩待同步';
-        } catch (_) {
-          if (request !== ladderRequest) return;
-          status.textContent = '全服服务未连接 · 当前仅显示本机记录';
+          if (!Array.isArray(players)) throw new Error('排行榜格式错误');
+          return players.map(p => ({...p, isSelf:p.id === cur?.id, global:true}));
         }
+        function showGlobal(players, synced) {
+          const note = '全服排名 · 已同步 ' + players.length + ' 个账号';
+          showLadder(players, synced ? note : note + ' · 本机战绩待同步');
+        }
+        let players;
+        try {
+          players = await readGlobal();
+        } catch (_) {
+          if (request === ladderRequest) {
+            showLadder(A.getLeaderboard(), '全服暂不可用 · 本机记录');
+          }
+          return;
+        }
+        if (request !== ladderRequest) return;
+        showGlobal(players, true);
+        const result = await sync;
+        if (request !== ladderRequest) return;
+        if (result.uploaded || (cur && !players.some(p => p.isSelf))) {
+          try { players = await readGlobal(); } catch (_) {}
+        }
+        if (request === ladderRequest) showGlobal(players, result.ok);
+      }
+
+      function showLadder(list, note) {
+        $('ladderStatus').textContent = note;
         const body = $('lbBody');
         if (!list.length) {
           body.innerHTML = '<tr><td colspan="8" class="empty">暂无上榜玩家，注册账号后将立刻登榜！</td></tr>';
@@ -386,6 +404,7 @@
       };
       $('btnRefresh').onclick = render;
       window.addEventListener('storage', render);
+      window.addEventListener('online', render);
       window.addEventListener('rings-account-changed', render);
       render();
     }());

@@ -59,47 +59,51 @@
     },
     {
       id: 'invade_soft',
-      tag: '两种环实战',
-      name: '3. 打入对手斜接软环',
-      size: 7,
+      tag: '两子合环提吃',
+      name: '3. 白棋合环提两子',
+      size: 8,
       turn: R.WHITE,
-      stonesLeft: 1,
-      instruction: '你执白棋。黑棋围出了一圈看起来很唬人的「斜接环」，但它四个角都有斜角缝隙！大胆落子打入环内中央吧！',
-      concept: '斜接环不是密封领地，对手依然可以合法闯入破坏。学会区分真硬地与假软环，是中盘治孤的关键！',
+      stonesLeft: 2,
+      instruction: '你执白棋。本回合还有两子，补上红圈黑子正下方的两个空点，把它们一起提掉。两处的落子顺序可以互换。',
+      concept: '第一子先接上一侧，第二子把两侧连起来。新落子补成闭环时，环内两颗黑子会同时被提。',
       board: [
-        '.......',
-        '..BBB..',
-        '.B...B.',
-        '.B...B.',
-        '.B...B.',
-        '..BBB..',
-        '.......'
+        '........',
+        '...WW...',
+        '..W..W..',
+        '..WBBW..',
+        '..B..B..',
+        '..B..B..',
+        '...BB...',
+        '........'
       ],
-      hints: [24],
-      done: (_res, g, pt) => g.cells[pt] === R.WHITE && g.inside4[R.BLACK][pt] === 1,
-      success: '打入成功！因为黑环四个转角是斜接，所以环内并非禁着区，白棋可以自由闯入反制！'
+      targets: [27, 28],
+      hints: [35, 36],
+      canTry: pt => pt === 35 || pt === 36,
+      done: ({ captured }) => captured.includes(27) && captured.includes(28),
+      stepFeedback: () => '还剩一子。补上红圈黑子下方的另一个缺口。',
+      success: '白棋合环成功，两颗标记的黑子同时被提！'
     },
     {
       id: 'no_pendant',
-      tag: '闭环参与判定',
-      name: '4. 拒绝挂件，合大环反杀',
+      tag: '四种合环落点',
+      name: '4. 四个斜角都能合环',
       size: 7,
       turn: R.BLACK,
       stonesLeft: 1,
-      instruction: '白棋闯进了你的斜接环！如果在旧环外随便贴一颗只共单点的「挂件」不会提子；请在上方正中补上关键一子，把两头接通成双连通大环提走白子！',
-      concept: '单点挂件判定：新落子必须真正成为绕敌子简单环的一员才能提吃；只与旧环共用 1 个顶点的外挂子不算参与该环。',
+      instruction: '你执黑棋。中心白子的四个斜角都是合环点。任选一个落子，提走中间的白子。',
+      concept: '补上任意一个斜角，新黑子都会参与绕白子的闭环。点「显示提示」可以一次看到全部四个落点。',
       board: [
-        '..B.B..',
-        '..BBB..',
-        '.B...B.',
-        '.B.W.B.',
-        '.B...B.',
-        '..BBB..',
+        '.......',
+        '.......',
+        '...B...',
+        '..BWB..',
+        '...B...',
+        '.......',
         '.......'
       ],
-      hints: [3],
+      hints: [16, 18, 30, 32],
       done: ({ captured }) => captured.includes(24),
-      success: '一击必杀！新子接通上方两处节点形成真正的双连通新大环，环内白子立刻全提！'
+      success: '合环成功！其余三个斜角也能独立提走这颗白子。'
     },
     {
       id: 'two_stones_combo',
@@ -126,36 +130,34 @@
     {
       id: 'superko_threat',
       tag: '超级劫规则',
-      name: '6. 超级劫：先走劫材改盘面',
+      name: '6. 超级劫：对照历史盘面',
       size: 7,
       turn: R.BLACK,
       stonesLeft: 1,
-      instruction: '上方和下方形成双劫。直接点击下方左侧劫口 (第6行第3列) 会还原历史局面触发「超级劫禁着」！先试试点劫口看提示，再在右侧空处走一步「劫材」打破循环！',
-      concept: '超级劫：若落子后「盘面 + 行棋方 + 本回合剩余子数」三项完全重复历史，则禁下；必须先在别处落子改变全盘指纹！',
-      setup: () => {
+      instruction: '先浏览右侧的劫争记录。然后在主棋盘点第 6 行第 3 列，试着提回下方劫中的白子。比较试下结果和历史，再到别处走一手。',
+      concept: '超级劫比较棋子分布、下一行棋方和该回合剩余子数。如果三项与任一历史局面完全一致，这一手就被禁止。',
+      history: () => {
         const g = R.createGame(7);
-        const set = (r, c, v) => { g.cells[r * 7 + c] = v; };
-        // 上劫 r=1..3, c=1..4；下劫 r=4..6? 放 7x7 上劫 r=1, 下劫 r=5
-        [[0,2],[1,1],[2,2],[4,2],[5,1],[6,2]].forEach(([r,c]) => set(r,c,R.WHITE));
-        [[0,3],[1,4],[2,3],[4,3],[5,4],[6,3]].forEach(([r,c]) => set(r,c,R.BLACK));
-        // 历史记录：上下左格皆黑 (1,2) & (5,2)，轮白方剩 2 子
-        set(1, 2, R.BLACK); set(5, 2, R.BLACK);
-        g.turn = R.WHITE; g.stonesLeft = 2;
+        for (const row of [0, 4]) {
+          for (const [dr, c] of [[0, 2], [1, 1], [2, 2]]) g.cells[(row + dr) * 7 + c] = R.WHITE;
+          for (const [dr, c] of [[0, 3], [1, 4], [2, 3], [1, 2]]) g.cells[(row + dr) * 7 + c] = R.BLACK;
+        }
+        g.turn = R.WHITE;
+        g.stonesLeft = 2;
         R.refreshInside(g);
-        const histKey = R.posKey(g);
-        // 当前局面：上劫黑在 (1,2)，下劫白在 (5,3)，轮黑剩 1 子！若黑落 (5,2) 会提白 (5,3) 并精确退回 histKey！
-        set(5, 2, R.EMPTY); set(5, 3, R.WHITE);
-        g.turn = R.BLACK; g.stonesLeft = 1;
-        R.refreshInside(g);
-        g.posSeen = [histKey, R.posKey(g)];
-        return g;
+        g.posSeen = [R.posKey(g)];
+        const frames = [R.cloneGame(g)];
+        for (const point of [38, 10, 9]) {
+          R.play(g, point);
+          frames.push(R.cloneGame(g));
+        }
+        return frames;
       },
+      historyLabels: ['劫争开始', '白第 1 子 · 提下方劫', '白第 2 子 · 提上方劫', '黑第 1 子 · 提回上方劫'],
+      koPoint: 37,
       hints: [26, 19],
-      done: (res, g, pt) => res.ok && pt !== (5 * 7 + 2),
-      onIllegal: (reason, pt) => (reason === 'superko' || pt === (5 * 7 + 2))
-        ? '命中超级劫禁着！落这里会让「盘面 + 轮白方 + 剩 2 子」完全重演历史。请改在右侧别处落子寻劫！'
-        : '该点无法落子，请在空处落子走劫材。',
-      success: '正确！在别处走劫材改变了全盘棋子分布，成功打破超级劫循环！'
+      done: ({ ok }) => ok,
+      success: '你在别处落子，产生了新的局面。这一步合法，禁着的试下没有记入棋局。'
     },
     {
       id: 'endgame_counter',
@@ -213,6 +215,7 @@
 
   let index = 0, game, completed = false, showHint = false;
   let cellEls = [];
+  let koFrames = [], koPreview = null;
   const boardEl = el('board');
 
   const menus = lessons.map((lesson, i) => {
@@ -256,7 +259,8 @@
       ? '本关已通关！'
       : `${game.turn === R.BLACK ? '黑方' : '白方'}行棋 · 本回合剩 ${game.stonesLeft} 子`;
 
-    const hintSet = new Set(showHint && !completed ? (lesson.hints || []) : []);
+    const hints = lesson.history && !koPreview ? [lesson.koPoint] : (lesson.hints || []);
+    const hintSet = new Set(showHint && !completed ? hints : []);
     cellEls.forEach((cell, pt) => {
       const st = game.cells[pt];
       let cls = st ? ('stone-' + st) : '';
@@ -264,9 +268,37 @@
       if (st === R.EMPTY && game.inside8[R.BLACK][pt]) cls += ' terr-b';
       else if (st === R.EMPTY && game.inside8[R.WHITE][pt]) cls += ' terr-w';
       if (hintSet.has(pt) && st === R.EMPTY) cls += ' hint-cell';
+      const target = st === R.BLACK && lesson.targets?.includes(pt);
+      if (target) cls += ' capture-target';
+      cell.setAttribute('aria-label', `第 ${Math.floor(pt / game.n) + 1} 行第 ${pt % game.n + 1} 列${target ? '，待提黑子' : ''}`);
       cell.className = cls.trim();
       cell.disabled = completed || st !== R.EMPTY;
     });
+  }
+
+  function drawKoPosition(frame, board, caption, description) {
+    const turn = frame.turn === R.BLACK ? '黑方' : '白方';
+    el(caption).textContent = `${turn}行棋 · 剩 ${frame.stonesLeft} 子`;
+    el(board).setAttribute('aria-label', description + '，' + el(caption).textContent);
+    el(board).replaceChildren(...Array.from(frame.cells, (stone, pt) => {
+      const cell = document.createElement('span');
+      cell.className = (stone ? 'stone-' + stone : '') + (frame.last === pt ? ' last' : '');
+      return cell;
+    }));
+  }
+
+  function drawKoHistory() {
+    const picker = el('koHistorySelect');
+    const selected = koFrames[Number(picker.value)];
+    if (!selected) return;
+    drawKoPosition(selected, 'koPastBoard', 'koHistoryState', picker.selectedOptions[0].textContent);
+    el('koTrial').hidden = !koPreview;
+    if (koPreview) drawKoPosition(koPreview, 'koTrialBoard', 'koTrialState', '禁着试下结果');
+    const same = koPreview && R.posKey(selected) === R.posKey(koPreview);
+    el('koComparison').textContent = koPreview
+      ? (same ? '右图为试下结果。它与所选历史的棋子、行棋方、剩余子数完全相同。'
+        : '右图为试下结果。切换其他历史记录，找出完全相同的局面。')
+      : '主棋盘是最后一个局面。切换记录可以回看每一步。';
   }
 
   function load(number) {
@@ -275,8 +307,15 @@
     showHint = false;
     const lesson = lessons[index];
     rebuildGrid(lesson.size);
+    koFrames = lesson.history ? lesson.history() : [];
+    koPreview = null;
+    el('koHistory').hidden = !koFrames.length;
 
-    if (lesson.setup) {
+    if (koFrames.length) {
+      game = R.cloneGame(koFrames.at(-1));
+      el('koHistorySelect').replaceChildren(...lesson.historyLabels.map((label, i) => new Option(label, i)));
+      drawKoHistory();
+    } else if (lesson.setup) {
       game = lesson.setup();
     } else {
       game = R.createGame(lesson.size);
@@ -304,11 +343,35 @@
   function play(point) {
     if (completed) return;
     const lesson = lessons[index];
+    if (lesson.history && !koPreview && point !== lesson.koPoint) {
+      el('feedback').className = 'fb-err';
+      el('feedback').textContent = '请先试下第 6 行第 3 列。点「显示提示」可找到劫口。';
+      return;
+    }
+    if (lesson.canTry && !lesson.canTry(point)) {
+      el('feedback').className = 'fb-err';
+      el('feedback').textContent = '请补红圈黑子正下方的空点。也可以点「显示提示」。';
+      return;
+    }
     const next = R.cloneGame(game);
     const result = R.play(next, point);
 
     if (!result.ok) {
       el('feedback').className = 'fb-err';
+      if (lesson.history && result.superko) {
+        const trial = R.cloneGame(game);
+        if (R.play(trial, point, {superko:false}).ok) {
+          const match = koFrames.findIndex(frame => R.posKey(frame) === R.posKey(trial));
+          if (match >= 0) {
+            koPreview = trial;
+            el('koHistorySelect').value = String(match);
+            drawKoHistory();
+            draw();
+            el('feedback').textContent = '超级劫禁着。对照两张小棋盘后，再在主棋盘的其他空点走一手。';
+            return;
+          }
+        }
+      }
       el('feedback').textContent = lesson.onIllegal
         ? lesson.onIllegal(result.reason || result.why, point)
         : (result.reason === 'forbidden' ? '该点是对方的正交密封禁着区，无法落子。' : '这一步不合法，换个位置再试试。');
@@ -356,6 +419,7 @@
     draw();
   };
   el('reset').onclick = () => load(index);
+  el('koHistorySelect').onchange = drawKoHistory;
   el('next').onclick = () => { if (index + 1 < lessons.length) load(index + 1); };
   load(0);
 }());

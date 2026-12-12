@@ -264,6 +264,9 @@
   }
 
   var AI_CACHE_NAME = 'rings-ai-cache-v3';
+  var WASM_BYTES = 29520971;
+  var GZIP_WASM_BYTES = 7010133;
+  var TYPICAL_MODEL_BYTES = 15065631;
   var cachedWasmBuf = null;
   var wasmLoadPromise = null;
   var modelBufCache = {};
@@ -278,31 +281,27 @@
   function buildMirrorUrls(urlStr, kind) {
     var absUrl = urlStr;
     try { absUrl = new URL(urlStr, (typeof window !== 'undefined' ? window.location.href : undefined)).href; } catch (_) {}
-    var list = [];
+    var list = [absUrl];
     if (!isLocalHost()) {
       if (kind === 'onnx') {
         var m = absUrl.match(/\/(js\/rings-[^/?#]+\.onnx)/);
         if (m) {
           list.push('https://gcore.jsdelivr.net/gh/XH00018/weihuan@main/' + m[1]);
-          list.push('https://gh-proxy.com/https://raw.githubusercontent.com/XH00018/weihuan/main/' + m[1]);
         }
       } else if (kind === 'wasm') {
-        // 阿里云国内 npmmirror 镜像（国内免梯 1.5~10 MB/s，~4 秒下完！）
+        if (typeof DecompressionStream === 'function') list.unshift(absUrl + '.gz');
         list.push('https://registry.npmmirror.com/onnxruntime-web/1.31.1/files/dist/ort-wasm-simd-threaded.jsep.wasm');
-        list.push('https://unpkg.com/onnxruntime-web@1.31.1/dist/ort-wasm-simd-threaded.jsep.wasm');
       }
     }
-    list.push(absUrl);
     return { cacheKey: absUrl, urls: list };
   }
 
-  async function fetchOneWithProgress(url, onChunk, stallTimeoutMs) {
-    var ctrl = (typeof AbortController !== 'undefined' && stallTimeoutMs) ? new AbortController() : null;
+  async function fetchOneWithProgress(url, onChunk, ctrl) {
     var timer = null;
     var arm = function () {
       if (!ctrl) return;
       if (timer) clearTimeout(timer);
-      timer = setTimeout(function () { try { ctrl.abort(); } catch (_) {} }, stallTimeoutMs);
+      timer = setTimeout(function () { try { ctrl.abort(); } catch (_) {} }, 45000);
     };
     arm();
     var resp;
@@ -347,47 +346,75 @@
         var hit = await cache.match(spec.cacheKey);
         if (hit && hit.ok) {
           var hitBuf = new Uint8Array(await hit.arrayBuffer());
-          if (hitBuf.byteLength > 100000) {
-            if (onProgress) onProgress(hitBuf.byteLength, hitBuf.byteLength);
+          if (usableBinary(hitBuf, kind, expectedBytes)) {
+            if (onProgress) onProgress(0, 0);
             return hitBuf;
           }
         }
       } catch (_) {}
     }
 
-    // 2. 按顺序尝试极速镜像（6秒连接超时防卡死） -> 同源兜底
-    var lastErr = null;
-    for (var i = 0; i < spec.urls.length; i++) {
-      var isFallback = (i === spec.urls.length - 1);
-      try {
-        var bytes = await fetchOneWithProgress(spec.urls[i], function (loaded, total) {
-          if (onProgress) onProgress(loaded, total || expectedBytes || 0);
-        }, isFallback ? 0 : 6000);
-        if (bytes.byteLength < 100000) throw new Error('文件不完整');
-        // 写入持久缓存供下次秒开
-        if (typeof caches !== 'undefined' && caches.open) {
-          try {
-            var c2 = await caches.open(AI_CACHE_NAME);
-            var ct = kind === 'wasm' ? 'application/wasm' : 'application/octet-stream';
-            await c2.put(spec.cacheKey, new Response(bytes, { headers: { 'Content-Type': ct } }));
-          } catch (_) {}
+    var controllers = spec.urls.map(() => new AbortController());
+    var bestFraction = 0;
+    var expedite;
+    var backup = new Promise(resolve => { expedite = resolve; });
+    var timer = setTimeout(expedite, kind === 'wasm' && spec.urls[0].endsWith('.gz') ? 4500 : 1500);
+    try {
+      var bytes = await Promise.any(spec.urls.map(async function (url, index) {
+        if (index > 0) await backup;
+        if (controllers[index].signal.aborted) throw new Error('已取消备用下载');
+        var compressed = url.endsWith('.gz');
+        try {
+          var data = await fetchOneWithProgress(url, function (loaded, total) {
+            var fraction = Math.min(1, loaded / (total || (compressed ? GZIP_WASM_BYTES : expectedBytes)));
+            if (fraction > bestFraction) {
+              bestFraction = fraction;
+              if (onProgress) onProgress(loaded, total || (compressed ? GZIP_WASM_BYTES : expectedBytes));
+            }
+          }, controllers[index]);
+          var transferSize = data.byteLength;
+          if (compressed) {
+            var decoded = new Blob([data]).stream().pipeThrough(new DecompressionStream('gzip'));
+            data = new Uint8Array(await new Response(decoded).arrayBuffer());
+          }
+          if (!usableBinary(data, kind, expectedBytes)) throw new Error('AI 文件不完整');
+          if (onProgress) onProgress(transferSize, transferSize);
+          return data;
+        } catch (error) {
+          if (index === 0) expedite();
+          throw error;
         }
-        return bytes;
-      } catch (e) {
-        lastErr = e;
+      }));
+      controllers.forEach(controller => controller.abort());
+      if (typeof caches !== 'undefined' && caches.open) {
+        try {
+          var c2 = await caches.open(AI_CACHE_NAME);
+          var type = kind === 'wasm' ? 'application/wasm' : 'application/octet-stream';
+          await c2.put(spec.cacheKey, new Response(bytes, {headers:{'Content-Type':type}}));
+        } catch (_) {}
       }
+      return bytes;
+    } finally {
+      clearTimeout(timer);
+      controllers.forEach(controller => controller.abort());
+      expedite();
     }
-    throw lastErr || new Error('下载失败: ' + urlStr);
+  }
+
+  function usableBinary(bytes, kind, expectedBytes) {
+    if (kind === 'wasm') return bytes.length === expectedBytes &&
+      bytes[0] === 0 && bytes[1] === 97 && bytes[2] === 115 && bytes[3] === 109;
+    return bytes.length > 100000 && bytes[0] === 8;
   }
 
   function loadWasmBinary(wasmDirUrl, onProgress) {
     if (cachedWasmBuf) {
-      if (onProgress) onProgress(cachedWasmBuf.byteLength, cachedWasmBuf.byteLength);
+      if (onProgress) onProgress(0, 0);
       return Promise.resolve(cachedWasmBuf);
     }
     if (wasmLoadPromise) return wasmLoadPromise;
     var wasmUrl = wasmDirUrl + 'ort-wasm-simd-threaded.jsep.wasm';
-    wasmLoadPromise = fetchCachedBinary(wasmUrl, 'wasm', 29520971, onProgress).then(function (u8) {
+    wasmLoadPromise = fetchCachedBinary(wasmUrl, 'wasm', WASM_BYTES, onProgress).then(function (u8) {
       cachedWasmBuf = u8;
       return u8;
     }).catch(function (err) {
@@ -400,11 +427,11 @@
   function loadModelBinary(modelUrl, onProgress) {
     if (modelBufCache[modelUrl]) {
       var b = modelBufCache[modelUrl];
-      if (onProgress) onProgress(b.byteLength, b.byteLength);
+      if (onProgress) onProgress(0, 0);
       return Promise.resolve(b);
     }
     if (modelLoadPromises[modelUrl]) return modelLoadPromises[modelUrl];
-    modelLoadPromises[modelUrl] = fetchCachedBinary(modelUrl, 'onnx', 15065631, onProgress).then(function (u8) {
+    modelLoadPromises[modelUrl] = fetchCachedBinary(modelUrl, 'onnx', TYPICAL_MODEL_BYTES, onProgress).then(function (u8) {
       modelBufCache[modelUrl] = u8;
       return u8;
     }).catch(function (err) {
@@ -466,11 +493,11 @@
     // 在浏览器中并行拉取 WASM 引擎与 ONNX 权重（优先持久缓存 + 国内极速镜像），避免串行傻等
     var preparePromise;
     if (typeof opts.modelUrl === 'string' && typeof fetch === 'function' && opts.wasmPaths) {
-      var st = { wLoaded: 0, wTotal: 29520971, mLoaded: 0, mTotal: 15065631 };
+      var st = { wLoaded: 0, wTotal: !isLocalHost() && typeof DecompressionStream === 'function' ? GZIP_WASM_BYTES : WASM_BYTES, mLoaded: 0, mTotal: TYPICAL_MODEL_BYTES };
       var emit = function () {
         if (!onProgress) return;
         var loaded = st.wLoaded + st.mLoaded;
-        var total = Math.max(loaded, (st.wTotal || 29520971) + (st.mTotal || 15065631));
+        var total = Math.max(loaded, st.wTotal + st.mTotal);
         var pct = Math.min(99, Math.round((loaded / total) * 100));
         onProgress({
           stage: 'download',
@@ -481,8 +508,8 @@
       };
       emit();
       preparePromise = Promise.all([
-        loadWasmBinary(opts.wasmPaths, function (l, t) { st.wLoaded = l; if (t) st.wTotal = t; emit(); }).catch(function () { return null; }),
-        loadModelBinary(opts.modelUrl, function (l, t) { st.mLoaded = l; if (t) st.mTotal = t; emit(); })
+        loadWasmBinary(opts.wasmPaths, function (l, t) { st.wLoaded = l; if (t != null) st.wTotal = t; emit(); }).catch(function () { return null; }),
+        loadModelBinary(opts.modelUrl, function (l, t) { st.mLoaded = l; if (t != null) st.mTotal = t; emit(); })
       ]).then(function (pair) {
         var wasmBytes = pair[0], modelBytes = pair[1];
         if (wasmBytes && env.wasm) env.wasm.wasmBinary = wasmBytes.buffer.slice(wasmBytes.byteOffset, wasmBytes.byteOffset + wasmBytes.byteLength);

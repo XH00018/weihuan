@@ -717,26 +717,26 @@
     </div>
   </section>
 
-  <iframe id="human" title="人机对弈" data-src="play.html?mode=latest&v=1797059675" allow="autoplay" hidden></iframe>
-  <iframe id="selfplay" title="AI 擂台" data-src="play.html?mode=latest-selfplay&v=1797059675" allow="autoplay" hidden></iframe>
-  <iframe id="replay" title="棋谱复盘" data-src="replay.html?v=1797059675" allow="autoplay" hidden></iframe>
-  <iframe id="local" title="本地双人" data-src="围环联机.html?local=1&v=1797059675" allow="autoplay" hidden></iframe>
-  <iframe id="guest" title="多人好友房" data-src="围环联机.html?v=1797059675" allow="autoplay" hidden></iframe>
-  <iframe id="friends" title="好友与私聊" data-src="friends.html?v=1797059675" allow="autoplay" hidden></iframe>
-  <iframe id="ranked-ai" title="天梯人机" data-src="play.html?mode=ranked-ai&v=1797059675" allow="autoplay" hidden></iframe>
-  <iframe id="ranked-match" title="天梯匹配" data-src="ranked-match.html?v=1797059675" allow="autoplay" hidden></iframe>
-  <iframe id="leaderboard" title="天梯排行榜" data-src="leaderboard.html?v=1797059675" allow="autoplay" hidden></iframe>
-  <iframe id="online" title="临时房间" data-src="围环联机.html?v=1797059675" hidden></iframe>
-  <iframe id="tutorial" title="新手教程" data-src="tutorial.html?v=1797059675" hidden></iframe>
-  <iframe id="lab" title="规则速查与实验器" data-src="规则实验器.html?v=1797059675" hidden></iframe>
+  <iframe id="human" title="人机对弈" data-src="play.html?mode=latest&v=1797060513" allow="autoplay" hidden></iframe>
+  <iframe id="selfplay" title="AI 擂台" data-src="play.html?mode=latest-selfplay&v=1797060513" allow="autoplay" hidden></iframe>
+  <iframe id="replay" title="棋谱复盘" data-src="replay.html?v=1797060513" allow="autoplay" hidden></iframe>
+  <iframe id="local" title="本地双人" data-src="围环联机.html?local=1&v=1797060513" allow="autoplay" hidden></iframe>
+  <iframe id="guest" title="多人好友房" data-src="围环联机.html?v=1797060513" allow="autoplay" hidden></iframe>
+  <iframe id="friends" title="好友与私聊" data-src="friends.html?v=1797060513" allow="autoplay" hidden></iframe>
+  <iframe id="ranked-ai" title="天梯人机" data-src="play.html?mode=ranked-ai&v=1797060513" allow="autoplay" hidden></iframe>
+  <iframe id="ranked-match" title="天梯匹配" data-src="ranked-match.html?v=1797060513" allow="autoplay" hidden></iframe>
+  <iframe id="leaderboard" title="天梯排行榜" data-src="leaderboard.html?v=1797060513" allow="autoplay" hidden></iframe>
+  <iframe id="online" title="临时房间" data-src="围环联机.html?v=1797060513" hidden></iframe>
+  <iframe id="tutorial" title="新手教程" data-src="tutorial.html?v=1797060513" hidden></iframe>
+  <iframe id="lab" title="规则速查与实验器" data-src="规则实验器.html?v=1797060513" hidden></iframe>
 
-  <script src="js/vendor/mqtt/mqtt.min.js?v=1797059675"></script>
-  <script src="js/online-relay.js?v=1797059675"></script>
-  <script src="js/rules.js?v=1797059675"></script>
-  <script src="js/ai-tiers.js?v=1797059675"></script>
-  <script src="js/accounts.js?v=1797059675"></script>
-  <script src="js/friends.js?v=1797059675"></script>
-  <script src="js/match-record.js?v=1797059675"></script>
+  <script src="js/vendor/mqtt/mqtt.min.js?v=1797060513"></script>
+  <script src="js/online-relay.js?v=1797060513"></script>
+  <script src="js/rules.js?v=1797060513"></script>
+  <script src="js/ai-tiers.js?v=1797060513"></script>
+  <script src="js/accounts.js?v=1797060513"></script>
+  <script src="js/friends.js?v=1797060513"></script>
+  <script src="js/match-record.js?v=1797060513"></script>
   <script>
     const panels = [...document.querySelectorAll('#home, iframe')];
     const params = new URLSearchParams(location.search);
@@ -1234,45 +1234,6 @@
     else if (params.has('position')) show('replay');
     else refreshDashboard();
 
-    // 静默后台预热 AI 引擎与当前最高难度权重到浏览器持久缓存，避免首次进人机/天梯等待过久
-    setTimeout(() => {
-      if (location.hostname === '127.0.0.1' || location.hostname === 'localhost') return;
-      if (typeof caches === 'undefined' || !caches.open) return;
-      const warmList = [
-        { key: new URL('js/vendor/ort/ort-wasm-simd-threaded.jsep.wasm', location.href).href,
-          mirrors: [
-            'https://registry.npmmirror.com/onnxruntime-web/1.31.1/files/dist/ort-wasm-simd-threaded.jsep.wasm',
-            'https://unpkg.com/onnxruntime-web@1.31.1/dist/ort-wasm-simd-threaded.jsep.wasm'
-          ],
-          ct: 'application/wasm' },
-        { key: new URL(Tiers ? Tiers.uniqueModels().at(-1).modelUrl : 'js/rings-50k.onnx', location.href).href,
-          mirrors: [
-            'https://gcore.jsdelivr.net/gh/XH00018/weihuan@main/' + (Tiers ? Tiers.uniqueModels().at(-1).modelUrl : 'js/rings-50k.onnx'),
-            'https://gh-proxy.com/https://raw.githubusercontent.com/XH00018/weihuan/main/' + (Tiers ? Tiers.uniqueModels().at(-1).modelUrl : 'js/rings-50k.onnx')
-          ],
-          ct: 'application/octet-stream' },
-      ];
-      caches.open('rings-ai-cache-v3').then(cache => {
-        warmList.forEach(async item => {
-          try {
-            const hit = await cache.match(item.key);
-            if (hit && hit.ok) return;
-            for (const u of [...item.mirrors, item.key]) {
-              try {
-                const r = await fetch(u, { mode: 'cors', credentials: 'omit' });
-                if (r.ok) {
-                  const buf = await r.arrayBuffer();
-                  if (buf.byteLength > 100000) {
-                    await cache.put(item.key, new Response(buf, { headers: { 'Content-Type': item.ct } }));
-                    break;
-                  }
-                }
-              } catch (_) {}
-            }
-          } catch (_) {}
-        });
-      }).catch(() => {});
-    }, 1200);
   </script>
 </body>
 </html>

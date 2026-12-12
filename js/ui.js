@@ -646,7 +646,8 @@
       $('btnUndo').classList.toggle('hidden', rankedAI || selfplay);
       $('btnUndo').disabled = rankedAI || selfplay || !S.started || !hasHumanHistory();
     }
-    $('btnPass').disabled = !S.started || g.over || S.thinking || g.turn !== S.human;
+    $('btnPass').disabled = !S.started || g.over || S.thinking || g.turn !== S.human ||
+      (rankedAI && !rankedClock);
     if ($('btnResign')) $('btnResign').disabled = selfplay || !S.started || g.over || (!rankedAI && !S.history.length);
     if ($('aiResignToggle')) $('aiResignToggle').checked = S.aiAutoResign;
     if ($('btnCandidates')) {
@@ -896,7 +897,7 @@
       return Promise.reject(new Error('nn.js / mcts.js 未加载'));
     }
     setNNStatus('准备加载神经网络…');
-    updateStartLoadUI(2, '首次正在下载 AI 模型与引擎（下完永久缓存，下次秒开）…', 'loading');
+    updateStartLoadUI(0, '正在下载 AI 权重和引擎…', 'loading');
     NNSTATE.loading = NN.createNet({
       modelUrl: urlKey,
       // 必须是绝对 URL：ORT 会用 dynamic import 加载 .mjs，
@@ -909,19 +910,19 @@
         if (!p) return;
         var msg = p.stage === 'init'
           ? '初始化 AI 引擎（编译 GPU 着色器）…'
-          : ('下载 AI 模型 ' + p.pct + '% (' + p.loadedMB + '/' + p.totalMB + ' MB)…');
+          : ('下载权重与引擎 ' + p.pct + '% (' + p.loadedMB + '/' + p.totalMB + ' MiB)…');
         setNNStatus(msg);
         updateStartLoadUI(
           p.stage === 'init' ? 98 : p.pct,
           p.stage === 'init'
             ? '模型下载完成，正在初始化 GPU 加速引擎…'
-            : ('首次下载 AI 模型中（' + p.loadedMB + '/' + p.totalMB + ' MB，完成后永久缓存，下次秒开）…'),
+            : ('正在下载权重与引擎（' + p.loadedMB + '/' + p.totalMB + ' MiB）…'),
           'loading'
         );
         if (S.thinking && $('thinking')) {
           $('thinking').textContent = p.stage === 'init'
             ? '首次初始化 AI 引擎…'
-            : ('首次下载 AI 模型 ' + p.pct + '%（加载完自动永久缓存，下次秒开）…');
+            : ('正在下载权重与引擎 ' + p.pct + '%…');
         }
       }
     }).then(function (m) {
@@ -1284,6 +1285,7 @@
     cancelPonder();
     if (!S.started) return;
     if (S.g.over) { finish(); return; }
+    if (rankedAI && !rankedClock) return;
     if (selfplay && !watching) return;
     if (R.legalMoves(S.g).length === 0) {
       if (!selfplay && S.diff === 'nn' && !S.autoThink && S.g.turn !== S.human) {
@@ -1421,12 +1423,18 @@
       + '   |   AI：' + curTier.modelLabel + '（每手 ' + S.rankedSims + ' 次搜索 · Elo 未标定）';
     bar.style.color = f.danger ? '#ff8e99' : '#f6ddb0';
   }
-  function startRankedClock() {
+  async function startRankedClock() {
     stopRankedClock();
     if (!rankedAI || !Clock) return;
+    var game = S.g;
+    var generation = S.gen;
+    try { await ensureNN(); } catch (_) { return; }
+    if (S.gen !== generation || S.g !== game || !S.started || game.over) return;
     rankedClock = Clock.createState('20m30s');
     rankedLastTick = Date.now();
     updateRankedClockUI();
+    updatePanel();
+    step();
     rankedClockTimer = setInterval(function () {
       if (!S.started || !S.g || S.g.over) { stopRankedClock(); return; }
       var now = Date.now();
@@ -1612,6 +1620,7 @@
   });
   cvs.addEventListener('click', function (ev) {
     if (!S.started || !S.g || S.g.over || S.thinking) return;
+    if (rankedAI && !rankedClock) return;
     if (S.g.turn !== S.human) return;
     var i = hitTest(ev);
     if (i < 0 || S.g.cells[i] !== EMPTY) return;
@@ -1679,12 +1688,21 @@
     window.addEventListener('storage', syncRankedStartUI);
     window.addEventListener('rings-account-changed', syncRankedStartUI);
   }
-  $('btnStart').addEventListener('click', function () {
+  $('btnStart').addEventListener('click', async function () {
     if (rankedAI && Accounts && !Accounts.getCurrent()) {
       alert('请先点击「前往注册 / 登录」用昵称和密码登录后，再开启天梯对局！');
       return;
     }
-    if (rankedAI) S.rankedSims = Number($('rankedSearch').value);
+    if (rankedAI) {
+      var button = this;
+      var selected = $('startModel').value;
+      var generation = S.gen;
+      button.disabled = true;
+      try { await ensureNN(selected); } catch (_) { return; }
+      finally { button.disabled = false; }
+      if (S.gen !== generation || $('startModel').value !== selected) return;
+      S.rankedSims = Number($('rankedSearch').value);
+    }
     hideStart(); newGame();
   });
 
@@ -1847,7 +1865,10 @@
   if ($('startModel')) {
     $('startModel').addEventListener('change', function () {
       $('humanModel').value = this.value;
-      if (rankedAI) syncRankedStartUI();
+      if (rankedAI) {
+        syncRankedStartUI();
+        ensureNN(this.value).catch(function () {});
+      }
     });
   }
   if ($('btnRulesTop')) {

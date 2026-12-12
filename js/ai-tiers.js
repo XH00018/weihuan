@@ -58,23 +58,26 @@
       modelUrl: 'js/rings-50k.onnx',
       unlocked: true
     }
-    // ---------- 后续扩展模板（训出更强权重后按顺序追加 lv4 / lv5 即可） ----------
-    // {
-    //   id: 'lv4',
-    //   level: 4,
-    //   name: '难度 4',
-    //   short: '难度 4（800搜）',
-    //   detail: '难度 4 · 6万局（800 搜索 · 1800 Elo）',
-    //   modelLabel: '第 5001 轮神经网络（6万局里程碑）',
-    //   iter: 5001,
-    //   games: 60000,
-    //   elo: 1800,
-    //   rankedSims: 800,
-    //   temperature: 0.05,
-    //   modelUrl: 'js/rings-60k.onnx',
-    //   unlocked: true
-    // }
   ];
+
+  var milestoneModels = [
+    { id: 'model60k', name: '6 万局', modelLabel: '6 万局 · 第 5001 轮', iter: 5001,
+      games: 60008, modelUrl: 'js/rings-60k.onnx' },
+    { id: 'model70k', name: '7 万局', modelLabel: '7 万局 · 第 5834 轮', iter: 5834,
+      games: 70004, modelUrl: 'js/rings-70k.onnx' },
+    { id: 'model80k', name: '8 万局', modelLabel: '8 万局 · 第 6667 轮', iter: 6667,
+      games: 80000, modelUrl: 'js/rings-80k.onnx' }
+  ];
+  var rankedBudgets = [800, 1600, 3200, 6400];
+  var latestArenaModel = {
+    id: 'arena7240',
+    name: '第 7240 轮',
+    modelLabel: '第 7240 轮神经网络（86,876 局）',
+    iter: 7240,
+    games: 86876,
+    temperature: 0.05,
+    modelUrl: 'js/rings-7240.onnx'
+  };
 
   function unlocked() {
     return TIERS.filter(function (t) { return t.unlocked; });
@@ -98,7 +101,9 @@
     return null;
   }
 
-  function resolveId(id) {
+  function resolveId(id, arena) {
+    if (arena && id === latestArenaModel.id) return id;
+    if (milestoneModels.some(function (model) { return model.id === id; })) return id;
     if (!id || id === 'latest') return highest().id;
     var found = findById(id);
     if (found) return found.id;
@@ -108,6 +113,9 @@
   }
 
   function get(id) {
+    if (id === latestArenaModel.id) return latestArenaModel;
+    var milestone = milestoneModels.find(function (model) { return model.id === id; });
+    if (milestone) return milestone;
     return findById(resolveId(id)) || highest();
   }
 
@@ -148,12 +156,13 @@
       seen[t.modelUrl] = true;
       out.push(t);
     }
-    return out;
+    return out.concat(milestoneModels).sort(function (a, b) { return a.games - b.games; });
   }
 
-  function populateModelSelect(selectEl, preferredId) {
+  function populateModelSelect(selectEl, preferredId, arena) {
     if (!selectEl) return null;
     var list = uniqueModels();
+    if (arena) list.push(latestArenaModel);
     var prefTier = preferredId ? get(preferredId) : list[list.length - 1];
     var targetId = list[0] ? list[0].id : null;
     for (var k = 0; k < list.length; k++) {
@@ -176,6 +185,8 @@
     TIERS: TIERS,
     unlocked: unlocked,
     uniqueModels: uniqueModels,
+    latestArenaModel: latestArenaModel,
+    rankedBudgets: rankedBudgets,
     highest: highest,
     secondHighest: secondHighest,
     resolveId: resolveId,

@@ -75,6 +75,7 @@
     this.children = null;    // null=没展开；[]=终局/无着
     this.value = 0;
     this.score = this.scoreSum = 0;
+    this.ownershipVisits = 0;
   }
 
   function Search(opts) {
@@ -180,6 +181,7 @@
     }
     node.value = value;
     node.wdl = out.wdl;
+    node.ownership = out.ownership;
     if (this.dynamicScoreUtility != null) {
       node.score = out.score;
       node.value = out.wdl[2] - out.wdl[0];
@@ -398,6 +400,14 @@
         var leaf = leaves[li].node;
         var val = leaf.value;
         var leafTurn = leaf.st.turn;
+        if (leaf.ownership) {
+          var root = this.root;
+          var ownership = leaf.ownership;
+          var ownerSign = root.st.turn === leafTurn ? 1 : -1;
+          if (!root.ownershipSum) root.ownershipSum = new Float32Array(ownership.length);
+          for (var p = 0; p < ownership.length; p++) root.ownershipSum[p] += ownerSign * ownership[p];
+          root.ownershipVisits++;
+        }
         for (var i = pathL.length - 1; i >= 0; i--) {
           var nd = pathL[i];
           nd.vl--;
@@ -491,6 +501,9 @@
       turn: rootTurn,
       value: rootValue,
       rootScore: this.root && this.root.N > 0 ? this.root.scoreSum / this.root.N : (this.root ? this.root.score : null),
+      ownership: this.root && this.root.ownershipVisits
+        ? this.root.ownershipSum.map((value) => value / this.root.ownershipVisits) : null,
+      ownershipVisits: this.root ? this.root.ownershipVisits : 0,
       rootWin: this.root && this.root.wdlVisits ? this.root.win / this.root.wdlVisits : null,
       rootLoss: this.root && this.root.wdlVisits ? this.root.loss / this.root.wdlVisits : null,
       rootWdlVisits: this.root ? this.root.wdlVisits : 0,

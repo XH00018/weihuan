@@ -16,6 +16,7 @@
   var LEGACY_KEY = 'rings.accounts.v1';
   var LOCK_KEY = 'rings.active_pvp_lock.v1';
   var DEFAULT_ELO = 1200;
+  var LADDER_URL = (typeof window !== 'undefined' && window.RINGS_LADDER_URL) || '/api/ladder';
 
   function randomHex(bytesLen) {
     var arr = new Uint8Array(bytesLen);
@@ -60,12 +61,54 @@
 
   function saveStore(store) {
     try { localStorage.setItem(STORE_KEY, JSON.stringify(store)); } catch (_) {}
+    syncLadder().catch(() => {});
     try {
       window.dispatchEvent(new CustomEvent('rings-account-changed'));
       if (window.parent && window.parent !== window) {
         window.parent.postMessage({ type: 'rings-account-changed' }, '*');
       }
     } catch (_) {}
+  }
+
+  var ladderQueue = Promise.resolve();
+  var acknowledged = new Map();
+  function syncLadder() {
+    if (typeof window === 'undefined' || !/^https?:$/.test(location.protocol)) return Promise.resolve();
+    ladderQueue = ladderQueue.catch(() => {}).then(async function () {
+      var firstErr = null;
+      for (const a of loadStore().accounts) {
+        if (!a || !/^u_[a-z0-9]+_[a-f0-9]{6}$/.test(String(a.id || ''))) continue;
+        const elo = Math.max(100, Math.round(Number(a.elo) || DEFAULT_ELO));
+        const peakElo = Math.max(elo, Math.round(Number(a.peakElo) || elo));
+        const r = a.ranked || {};
+        const wins = Math.max(0, Math.round(Number(r.wins) || 0));
+        const losses = Math.max(0, Math.round(Number(r.losses) || 0));
+        const draws = Math.max(0, Math.round(Number(r.draws) || 0));
+        const profile = {
+          id: a.id,
+          name: String(a.name || '').trim().slice(0, 16) || '棋手',
+          elo: elo,
+          peakElo: peakElo,
+          ranked: { wins: wins, losses: losses, draws: draws, games: wins + losses + draws },
+          revision: Math.max(0, Math.round(Number(a.ladderRevision) || 0))
+        };
+        const body = JSON.stringify(profile);
+        if (acknowledged.get(a.id) === body) continue;
+        const key = 'rings.ladder.owner.' + a.id;
+        let secret = localStorage.getItem(key);
+        if (!secret) { secret = randomHex(32); localStorage.setItem(key, secret); }
+        try {
+          const reply = await fetch(LADDER_URL, {method:'PUT', headers:{'Content-Type':'application/json',
+            Authorization:'Bearer ' + secret}, body});
+          if (!reply.ok) throw new Error('同步失败 ' + reply.status);
+          acknowledged.set(a.id, body);
+        } catch (err) {
+          if (!firstErr) firstErr = err;
+        }
+      }
+      if (firstErr) throw firstErr;
+    });
+    return ladderQueue;
   }
 
   // 严格公开资料投影：彻底剔除 passwordHash / passwordSalt
@@ -182,6 +225,7 @@
       }
     }
     if (!cur) return { ok: false, error: '请先登录账号。' };
+    cur.ladderRevision = Math.max(Date.now(), (cur.ladderRevision || 0) + 1);
     cur.name = clean;
     saveStore(st);
     return { ok: true, account: publicProfile(cur, true) };
@@ -214,6 +258,7 @@
     var before = cur.elo;
     cur.elo = Math.max(100, cur.elo + delta);
     if (cur.elo > cur.peakElo) cur.peakElo = cur.elo;
+    cur.ladderRevision = Math.max(Date.now(), (cur.ladderRevision || 0) + 1);
     cur.ranked.games++;
     if (opts.result === 'win') cur.ranked.wins++;
     else if (opts.result === 'draw') cur.ranked.draws++;
@@ -393,10 +438,13 @@
     recordCasualResult: recordCasualResult,
     upsertPeerProfile: upsertPeerProfile,
     getLeaderboard: getLeaderboard,
+    ladderUrl: LADDER_URL,
+    syncLadder: syncLadder,
     setMatchLock: setMatchLock,
     getMatchLock: getMatchLock
   };
 
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   if (root) root.RingsAccounts = api;
+  if (typeof window !== "undefined") syncLadder().catch(() => {});
 }(typeof window !== 'undefined' ? window : globalThis));

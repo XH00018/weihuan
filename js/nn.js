@@ -600,7 +600,7 @@
           var vd = out[valueName].data;
           var wd = out.wdl ? out.wdl.data : null;
           var sd = out.score_mean ? out.score_mean.data : null;
-          var od = (b === 1 && out.ownership && out.ownership.data) ? out.ownership.data : null;
+          var od = out.ownership ? out.ownership.data : null;
           var pStride = pd.length / padB;
           var oStride = od ? (od.length / padB) : 0;
           var res = new Array(b);
@@ -608,9 +608,9 @@
             var pol = new Float32Array(pStride);
             pol.set(pd.subarray(k * pStride, (k + 1) * pStride));
             var own = null;
-            if (b === 1 && od && k === 0) {
+            if (od) {
               own = new Float32Array(oStride);
-              own.set(od.subarray(0, oStride));
+              own.set(od.subarray(k * oStride, (k + 1) * oStride));
             }
             res[k] = {
               policy: pol,

@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>围环 · 拓扑包围围棋</title>
-<link rel="stylesheet" href="css/style.css?v=1796986161">
+<link rel="stylesheet" href="css/style.css?v=1797059675">
 </head>
 <body>
 <div id="app">
@@ -182,7 +182,9 @@
 
         <div class="ownership-bar">
           <div class="view-toggles">
-            <button id="btnCandidates" class="subtle-btn human-option" type="button" aria-pressed="true" title="同时开关棋盘候选点、推演分支与胜率条显示">隐藏 AI 选点和胜率</button>
+            <button id="btnCandidates" class="subtle-btn" type="button" aria-pressed="true">隐藏 AI 选点</button>
+            <button id="btnWinrate" class="subtle-btn" type="button" aria-pressed="true">隐藏 AI 胜率</button>
+            <button id="btnScoreForecast" class="subtle-btn" type="button" aria-pressed="true">隐藏 AI 目差</button>
             <button id="btnOwnership" class="subtle-btn ownership-btn" type="button" aria-pressed="false" title="查看神经网络预测的每个交叉点领地归属（颜色越深把握越大）">显示领地归属</button>
           </div>
           <div id="ownershipLegend" class="ownership-legend hidden"></div>
@@ -200,6 +202,8 @@
           </div>
         </div>
 
+        <div class="ownership-legend hidden" id="scoreForecast"></div>
+
         <!-- 候选点分析表 -->
         <div class="candidates-wrap hidden" id="liveCandidates">
           <table class="cand-table">
@@ -207,8 +211,8 @@
               <tr>
                 <th scope="col" id="candidateHeading">AI 候选点</th>
                 <th scope="col">访问</th>
-                <th scope="col" title="来自模型的估计，未按实战胜率校准">胜率</th>
-                <th scope="col">估值</th>
+                <th scope="col" id="candidateWinrate" title="来自模型的估计，未按实战胜率校准">胜率</th>
+                <th scope="col" id="candidateScore">预测目差</th>
               </tr>
             </thead>
             <tbody id="candidateRows"></tbody>
@@ -297,7 +301,7 @@
       <div class="start-field" style="grid-column: 1 / -1">
         <label for="startModel">AI 难度</label>
         <select id="startModel">
-          <option value="lv1" selected>难度 1 · 入门（100 搜索 · 1200 Elo）</option>
+          <option value="model80k" selected>8 万局 · 第 6667 轮</option>
         </select>
         <div class="seg hidden" id="startSize">
           <button class="on" data-v="18">18 × 18</button>
@@ -305,11 +309,16 @@
       </div>
     </div>
 
+    <div class="start-field hidden" id="rankedSearchField" style="margin-bottom:12px">
+      <label for="rankedSearch">每手固定搜索次数</label>
+      <select id="rankedSearch"></select>
+      <p class="start-tip">各权重与搜索档位的 Elo 尚未标定，本模式只记录棋谱。较新的权重与更多搜索通常更强，实际棋力待对打确认。</p>
+    </div>
+
     <div id="startRankedAccount" class="hidden" style="margin-bottom:12px;padding:10px 12px;border-radius:10px;background:rgba(229,177,104,.10);border:1px solid rgba(229,177,104,.35);font-size:13px">
       <div id="startRankedInfo" style="color:#f6ddb0;font-weight:700"></div>
-      <div id="startRankedAiStats" style="margin-top:6px;font-size:12.5px;color:#d6dce6;line-height:1.6"></div>
       <div id="startQuickAuth" class="hidden" style="display:flex;gap:8px;margin-top:8px;align-items:center">
-        <span style="flex:1;color:#c7ceda;font-size:12.5px">需先用昵称与密码注册登录后方可参与天梯计分。</span>
+        <span style="flex:1;color:#c7ceda;font-size:12.5px">需先用昵称与密码注册登录后可开始天梯人机对局。</span>
         <button id="btnGoAuthRanked" class="primary" type="button" style="padding:7px 14px">前往注册 / 登录</button>
       </div>
     </div>
@@ -350,16 +359,16 @@
   </div>
 </div>
 
-<script src="js/vendor/ort/ort.min.js?v=1796986161"></script>
-<script src="js/rules.js?v=1796986161"></script>
-<script src="js/ai-tiers.js?v=1796986161"></script>
-<script src="js/clock.js?v=1796986161"></script>
-<script src="js/accounts.js?v=1796986161"></script>
-<script src="js/sound.js?v=1796986161"></script>
-<script src="js/match-record.js?v=1796986161"></script>
-<script src="js/ai.js?v=1796986161"></script>
-<script src="js/nn.js?v=1796986161"></script>
-<script src="js/mcts.js?v=1796986161"></script>
-<script src="js/ui.js?v=1796986161"></script>
+<script src="js/vendor/ort/ort.min.js?v=1797059675"></script>
+<script src="js/rules.js?v=1797059675"></script>
+<script src="js/ai-tiers.js?v=1797059675"></script>
+<script src="js/clock.js?v=1797059675"></script>
+<script src="js/accounts.js?v=1797059675"></script>
+<script src="js/sound.js?v=1797059675"></script>
+<script src="js/match-record.js?v=1797059675"></script>
+<script src="js/ai.js?v=1797059675"></script>
+<script src="js/nn.js?v=1797059675"></script>
+<script src="js/mcts.js?v=1797059675"></script>
+<script src="js/ui.js?v=1797059675"></script>
 </body>
 </html>

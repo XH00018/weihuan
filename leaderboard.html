@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>围环 · 天梯排行榜与账号中心</title>
-  <link rel="stylesheet" href="css/rules-lab.css?v=1796986161">
+  <link rel="stylesheet" href="css/rules-lab.css?v=1797059675">
   <style>
     main { max-width: 1120px }
     .top-grid { display: grid; grid-template-columns: minmax(0, 1.32fr) minmax(300px, 0.88fr); gap: 16px; margin-bottom: 18px }
@@ -147,13 +147,14 @@
     </div>
 
     <section class="panel" style="margin-bottom:18px">
-      <h2>天梯各难度 AI 战绩统计 <span style="font-size:12px;color:var(--muted);font-weight:400">全员总对局 · AI 胜率 · 个人总胜率 · 近 20 盘胜率</span></h2>
+      <h2>旧版天梯 AI 战绩 <span style="font-size:12px;color:var(--muted);font-weight:400">全员总对局 · AI 胜率 · 个人总胜率 · 近 20 盘胜率</span></h2>
+      <p>新版天梯人机可自选权重与每手搜索次数，Elo 尚未标定。</p>
       <div style="overflow-x:auto">
         <table>
           <thead>
             <tr>
               <th>AI 难度</th>
-              <th>基准 Elo</th>
+              <th>旧版 Elo</th>
               <th>固定搜索数</th>
               <th>与所有人总对局</th>
               <th>AI 总胜率</th>
@@ -169,7 +170,7 @@
 
     <section class="panel">
       <h2>
-        <span>玩家 Elo 排行榜</span>
+        <span>玩家 Elo 排行榜</span> <small id="ladderStatus"></small>
         <button type="button" id="btnRefresh" style="font-size:13px;padding:5px 12px">刷新榜单</button>
       </h2>
       <div style="overflow-x:auto">
@@ -192,8 +193,8 @@
     </section>
   </main>
 
-  <script src="js/ai-tiers.js?v=1796986161"></script>
-  <script src="js/accounts.js?v=1796986161"></script>
+  <script src="js/ai-tiers.js?v=1797059675"></script>
+  <script src="js/accounts.js?v=1797059675"></script>
   <script>
     (function () {
       'use strict';
@@ -247,7 +248,9 @@
         render();
       };
 
-      function render() {
+      let ladderRequest = 0;
+      async function render() {
+        const request = ++ladderRequest;
         const cur = A.getCurrent();
         const accounts = A.listAccounts();
 
@@ -303,7 +306,7 @@
           $('myRankBadge').style.color = '#9aa4b4';
         }
 
-        // 天梯各难度 AI 战绩统计表
+        // 旧版天梯 AI 战绩表
         const aiBody = $('aiTierStatsBody');
         const T = window.RingsAITiers;
         if (aiBody && T) {
@@ -314,7 +317,7 @@
             const tr = document.createElement('tr');
             tr.innerHTML =
               `<td><strong>${t.name}</strong> <span style="color:var(--muted);font-size:12px">(${t.iter} 轮)</span></td>` +
-              `<td class="elo-val">${t.elo || 1400}</td>` +
+              `<td class="elo-val">${t.elo}</td>` +
               `<td>${t.rankedSims || 800} 次</td>` +
               `<td>${st.allGames} 局</td>` +
               `<td style="color:#58d6ff;font-weight:700">${fmtPct(st.aiWinRate)}</td>` +
@@ -326,7 +329,22 @@
         }
 
         // 排行榜（严格仅展示昵称、段位、Elo、胜负和，绝无手机号或密码！）
-        const list = A.getLeaderboard();
+        let list = A.getLeaderboard();
+        const status = $('ladderStatus');
+        try {
+          let synced = true;
+          await A.syncLadder().catch(() => { synced = false; });
+          const response = await fetch(A.ladderUrl, {cache:'no-store'});
+          if (!response.ok) throw new Error();
+          const players = await response.json();
+          if (!Array.isArray(players)) throw new Error();
+          if (request !== ladderRequest) return;
+          list = players.map(p => ({...p, isSelf:p.id === cur?.id, global:true}));
+          status.textContent = synced ? '全服排名' : '全服排名 · 本机战绩待同步';
+        } catch (_) {
+          if (request !== ladderRequest) return;
+          status.textContent = '全服服务未连接 · 当前仅显示本机记录';
+        }
         const body = $('lbBody');
         if (!list.length) {
           body.innerHTML = '<tr><td colspan="8" class="empty">暂无上榜玩家，注册账号后将立刻登榜！</td></tr>';
@@ -344,13 +362,14 @@
           const rCls = idx === 0 ? 'rank-num rank-1' : (idx === 1 ? 'rank-num rank-2' : (idx === 2 ? 'rank-num rank-3' : 'rank-num'));
           tr.innerHTML =
             `<td class="${rCls}">#${idx + 1}</td>` +
-            `<td><strong>${p.name}</strong>${p.isSelf ? ' <span class="badge">我</span>' : ''}</td>` +
+            `<td><strong></strong>${p.isSelf ? ' <span class="badge">我</span>' : ''}</td>` +
             `<td style="color:${rk.color};font-weight:700">${rk.name}</td>` +
             `<td class="elo-val">${p.elo}</td>` +
             `<td>${p.peakElo || p.elo}</td>` +
             `<td>${w} / ${l} / ${d}</td>` +
             `<td>${wr}</td>` +
-            `<td style="color:var(--muted);font-size:12.5px">${p.isLocal ? '本机账号' : '跨网对手'}</td>`;
+            `<td style="color:var(--muted);font-size:12.5px">${p.global ? '全服' : p.isLocal ? '本机账号' : '跨网对手'}</td>`;
+          tr.querySelector("strong").textContent = p.name;
           return tr;
         }));
       }

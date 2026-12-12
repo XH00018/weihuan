@@ -587,11 +587,11 @@
         <div>
           <div class="hero-head">
             <h1>围环</h1>
-            <span class="model-pill">第 4167 轮 · 50,000 局 · 3层注意力+成环雷达</span>
+            <span class="model-pill">AI 擂台最新权重 · 86,876 局</span>
           </div>
           <p class="hero-sub">
             18×18 拓扑包围围棋：每回合连下两子，以八邻接闭环提走环内全部敌子。
-            支持 GPU 批量搜索、悬停预览 AI 后续推演变化、自动保存棋谱与随时复盘。
+            支持 GPU 批量搜索、悬停预览 AI 后续推演变化、自动保存棋谱与随时复盘。<br>建议使用电脑并开启浏览器硬件加速，让 AI 在同样的思考时间内搜索更多局面。
           </p>
           <div class="hero-cta">
             <button class="btn-primary" id="navAccountBtn" type="button">登录 / 注册</button>
@@ -605,7 +605,7 @@
           </div>
           <div class="mini-kpis">
             <div class="kpi"><b id="kpiMatches">0</b><span>已存棋谱</span></div>
-            <div class="kpi"><b id="kpiTiers">难度 1</b><span>已开放 AI 难度</span></div>
+            <div class="kpi"><b id="kpiTiers">4 份</b><span>可选 AI 权重</span></div>
             <div class="kpi"><b>24×</b><span>默认并发批</span></div>
           </div>
         </div>
@@ -666,14 +666,14 @@
 
       <div class="ranked-sec">
         <div class="sec-head">
-          <h2>天梯模式（固定 18×18 方形 · 实时结算 Elo 等级分）</h2>
+          <h2>天梯模式（固定 18×18 方形）</h2>
           <button class="small-btn" data-open="leaderboard" type="button" id="rankedAccBtn">账号与战绩</button>
         </div>
         <div class="tiles ranked-tiles">
           <button class="tile ranked-tile" data-open="ranked-ai">
             <span class="tile-tag">天梯人机</span>
             <b>人机对弈（天梯）</b>
-            <small>固定 18×18 方形 · 自选角/边式 · 三档实测标定（100 / 280 / 800 搜 · 1200~1670 Elo）· 玩家 20分+30秒×3</small>
+            <small>自选角式或边式、AI 权重与每手 800–6400 次搜索 · 人机 Elo 待标定</small>
           </button>
           <button class="tile ranked-tile" data-open="ranked-match">
             <span class="tile-tag">真人天梯</span>
@@ -717,26 +717,26 @@
     </div>
   </section>
 
-  <iframe id="human" title="人机对弈" data-src="play.html?mode=latest&v=1796986161" allow="autoplay" hidden></iframe>
-  <iframe id="selfplay" title="AI 擂台" data-src="play.html?mode=latest-selfplay&v=1796986161" allow="autoplay" hidden></iframe>
-  <iframe id="replay" title="棋谱复盘" data-src="replay.html?v=1796986161" allow="autoplay" hidden></iframe>
-  <iframe id="local" title="本地双人" data-src="围环联机.html?local=1&v=1796986161" allow="autoplay" hidden></iframe>
-  <iframe id="guest" title="多人好友房" data-src="围环联机.html?v=1796986161" allow="autoplay" hidden></iframe>
-  <iframe id="friends" title="好友与私聊" data-src="friends.html?v=1796986161" allow="autoplay" hidden></iframe>
-  <iframe id="ranked-ai" title="天梯人机" data-src="play.html?mode=ranked-ai&v=1796986161" allow="autoplay" hidden></iframe>
-  <iframe id="ranked-match" title="天梯匹配" data-src="ranked-match.html?v=1796986161" allow="autoplay" hidden></iframe>
-  <iframe id="leaderboard" title="天梯排行榜" data-src="leaderboard.html?v=1796986161" allow="autoplay" hidden></iframe>
-  <iframe id="online" title="临时房间" data-src="围环联机.html?v=1796986161" hidden></iframe>
-  <iframe id="tutorial" title="新手教程" data-src="tutorial.html?v=1796986161" hidden></iframe>
-  <iframe id="lab" title="规则速查与实验器" data-src="规则实验器.html?v=1796986161" hidden></iframe>
+  <iframe id="human" title="人机对弈" data-src="play.html?mode=latest&v=1797059675" allow="autoplay" hidden></iframe>
+  <iframe id="selfplay" title="AI 擂台" data-src="play.html?mode=latest-selfplay&v=1797059675" allow="autoplay" hidden></iframe>
+  <iframe id="replay" title="棋谱复盘" data-src="replay.html?v=1797059675" allow="autoplay" hidden></iframe>
+  <iframe id="local" title="本地双人" data-src="围环联机.html?local=1&v=1797059675" allow="autoplay" hidden></iframe>
+  <iframe id="guest" title="多人好友房" data-src="围环联机.html?v=1797059675" allow="autoplay" hidden></iframe>
+  <iframe id="friends" title="好友与私聊" data-src="friends.html?v=1797059675" allow="autoplay" hidden></iframe>
+  <iframe id="ranked-ai" title="天梯人机" data-src="play.html?mode=ranked-ai&v=1797059675" allow="autoplay" hidden></iframe>
+  <iframe id="ranked-match" title="天梯匹配" data-src="ranked-match.html?v=1797059675" allow="autoplay" hidden></iframe>
+  <iframe id="leaderboard" title="天梯排行榜" data-src="leaderboard.html?v=1797059675" allow="autoplay" hidden></iframe>
+  <iframe id="online" title="临时房间" data-src="围环联机.html?v=1797059675" hidden></iframe>
+  <iframe id="tutorial" title="新手教程" data-src="tutorial.html?v=1797059675" hidden></iframe>
+  <iframe id="lab" title="规则速查与实验器" data-src="规则实验器.html?v=1797059675" hidden></iframe>
 
-  <script src="js/vendor/mqtt/mqtt.min.js?v=1796986161"></script>
-  <script src="js/online-relay.js?v=1796986161"></script>
-  <script src="js/rules.js?v=1796986161"></script>
-  <script src="js/ai-tiers.js?v=1796986161"></script>
-  <script src="js/accounts.js?v=1796986161"></script>
-  <script src="js/friends.js?v=1796986161"></script>
-  <script src="js/match-record.js?v=1796986161"></script>
+  <script src="js/vendor/mqtt/mqtt.min.js?v=1797059675"></script>
+  <script src="js/online-relay.js?v=1797059675"></script>
+  <script src="js/rules.js?v=1797059675"></script>
+  <script src="js/ai-tiers.js?v=1797059675"></script>
+  <script src="js/accounts.js?v=1797059675"></script>
+  <script src="js/friends.js?v=1797059675"></script>
+  <script src="js/match-record.js?v=1797059675"></script>
   <script>
     const panels = [...document.querySelectorAll('#home, iframe')];
     const params = new URLSearchParams(location.search);
@@ -797,9 +797,9 @@
     window.addEventListener('rings-social-changed', syncSocialIndicators);
     if (Friends) Friends.onChange(syncSocialIndicators);
     if (Tiers) {
-      const top = Tiers.highest();
+      const top = Tiers.uniqueModels().at(-1);
       const kpiT = document.querySelector('#kpiTiers');
-      if (kpiT) kpiT.textContent = Tiers.summaryText();
+      if (kpiT) kpiT.textContent = Tiers.uniqueModels().length + ' 份';
       const hDesc = document.querySelector('#tileHumanDesc');
       if (hDesc) hDesc.textContent = `自由选择神经网络权重（${top.modelLabel}），思考时间、算力与悔棋完全自由调控`;
       const aDesc = document.querySelector('#tileArenaDesc');
@@ -1245,10 +1245,10 @@
             'https://unpkg.com/onnxruntime-web@1.31.1/dist/ort-wasm-simd-threaded.jsep.wasm'
           ],
           ct: 'application/wasm' },
-        { key: new URL(Tiers ? Tiers.highest().modelUrl : 'js/rings-50k.onnx', location.href).href,
+        { key: new URL(Tiers ? Tiers.uniqueModels().at(-1).modelUrl : 'js/rings-50k.onnx', location.href).href,
           mirrors: [
-            'https://gcore.jsdelivr.net/gh/XH00018/weihuan@main/' + (Tiers ? Tiers.highest().modelUrl : 'js/rings-50k.onnx'),
-            'https://gh-proxy.com/https://raw.githubusercontent.com/XH00018/weihuan/main/' + (Tiers ? Tiers.highest().modelUrl : 'js/rings-50k.onnx')
+            'https://gcore.jsdelivr.net/gh/XH00018/weihuan@main/' + (Tiers ? Tiers.uniqueModels().at(-1).modelUrl : 'js/rings-50k.onnx'),
+            'https://gh-proxy.com/https://raw.githubusercontent.com/XH00018/weihuan/main/' + (Tiers ? Tiers.uniqueModels().at(-1).modelUrl : 'js/rings-50k.onnx')
           ],
           ct: 'application/octet-stream' },
       ];
